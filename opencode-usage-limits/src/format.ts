@@ -16,6 +16,7 @@ export function bar(usedPercent: number, width = 10): string {
 }
 
 export function percent(usedPercent: number): string {
+  if (usedPercent > 0 && usedPercent < 1) return usedPercent < 0.1 ? "<0.1%" : `${usedPercent.toFixed(1)}%`
   return `${Math.round(usedPercent)}%`
 }
 

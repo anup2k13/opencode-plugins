@@ -40,7 +40,9 @@ for await (const line of createInterface({ input: process.stdin })) {
     })
   } else if (id === "approve") {
     text(result.outcome.optionId ?? result.outcome.outcome)
-    send({ id: promptId, result: { stopReason: "end_turn" } })
+    send({ id: promptId, result: { stopReason: "end_turn", usage: {
+      inputTokens: 2441, cachedReadTokens: 8835, outputTokens: 13, thoughtTokens: 11, totalTokens: 11289,
+    } } })
   } else if (method === "session/cancel") {
     send({ id: promptId, result: { stopReason: "cancelled" } })
   } else send({ id, error: { code: -32601, message: "Unexpected request" } })

@@ -1,4 +1,5 @@
 import { Plugin } from "@opencode/plugin"
+import { readAntigravityUsage } from "./providers/antigravity.ts"
 import { fetchChatGptUsage, isTokenSharing, TOKEN_SHARING_MESSAGE, type ChatGptCredential } from "./providers/chatgpt.ts"
 import { fetchClaudeUsage, readClaudeCodeToken, type ClaudeToken } from "./providers/claude.ts"
 import { CodexLoginRevoked, readCodexLogin, refreshReason, renewCodexLogin, type CodexLogin, type RefreshReason } from "./providers/codex-app.ts"
@@ -154,10 +155,12 @@ export default Plugin.define({
 
     const load = createLoader({
       identity: async (integrationID) => {
+        if (integrationID === "antigravity") return "agy-cli"
         const connection = await ctx.integration.connection.active(integrationID)
         return connection ? `${connection.type}:${"id" in connection ? connection.id : connection.name}` : "none"
       },
       check: async (integrationID) => {
+        if (integrationID === "antigravity") return readAntigravityUsage(text(ctx.options.antigravityBinary))
         const connection = await ctx.integration.connection.active(integrationID)
         // resolve() hands back a fresh OAuth token, renewing it the way OpenCode normally does.
         let credential: CredentialLike | undefined

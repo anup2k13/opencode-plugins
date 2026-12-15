@@ -9,6 +9,7 @@ const usageWindow = {
   type: "object",
   properties: {
     key: { type: "string", enum: ["five_hour", "weekly"] },
+    group: { type: "string" },
     usedPercent: { type: "number" },
     resetsAt: nullableNumber,
     limited: { type: "boolean" },

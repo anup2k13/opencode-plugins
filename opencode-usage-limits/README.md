@@ -6,8 +6,12 @@ Shows the **5-hour** and **weekly** usage limits of your connected providers in 
 Usage limits
 ▼ Claude Agent
   5-hour █░░░░░░░░░  14% used
+         API ~$5.60 est.
+         At 100% ~$40.00
          resets in 4h 49m
   Weekly █████░░░░░  49% used
+         API ~$92.15
+         At 100% ~$188.06
          resets in 3d 12h
   Claude Pro · updated just now
 ▶ OpenAI
@@ -16,10 +20,24 @@ Usage limits
 
 Bars turn yellow at 75% and red at 90%, or when a limit is reached.
 
+## API value
+
+Each meter shows what the tokens would cost at public API rates in USD. This is not a charge against your subscription. The plugin checks percentages every five minutes, even with the sidebar collapsed. Expand a provider to calculate its dollar values, or use `/limits-refresh` to update it.
+
+- **From a fresh window:** the plugin prices OpenCode's recorded usage directly, without extrapolation. Five-hour and weekly windows reset independently.
+- **Starting partway through:** the first check saves a separate baseline for each meter. Until both percentage and recorded cost increase, `logged` shows what OpenCode can already account for. If usage rises from 10% to 15% while OpenCode records $2, the estimate is `$2 × 15 / 5 = $6` used and `$40` at 100%. The estimate never falls below the recorded amount. `At 100%` assumes the same future cost per percentage point.
+- **At 100%:** from the first reading, the forecast uses recorded cost divided by the fraction used. It can be low if OpenCode missed earlier activity. Once a mid-window sample is available, the forecast uses the observed rate for the remaining percentage.
+- **Missing data:** `waiting` means the percentage or recorded cost is still zero. `partial` excludes unpriced usage; `n/a` means a price or the usage data was unavailable. The plugin does not extrapolate from incomplete pricing.
+
+Amounts use OpenCode's per-model session statistics across all projects on the connected server, filtered by provider. Window start is the reported reset minus five hours or seven days. Without a reset time the plugin uses a trailing window. Rates come from [models.dev](https://models.dev/api.json), with OpenCode's model prices as fallback. Input, output, reasoning and cached tokens are priced separately; absent cache rates use the input rate.
+
+The provider percentage can include other apps. OpenCode statistics cannot separate accounts on the same provider or reconstruct per-request long-context tiers, so window totals use base rates. Changes in models, rounded percentages, and activity outside OpenCode can affect projections. For a request-by-request total in the current session, see [session-api-value](../session-api-value).
+
 ## Supported providers
 
 | Provider | How it's read | Notes |
 |---|---|---|
+| **Antigravity CLI** | Runs `agy usage --json` on the OpenCode server using the existing CLI login | Enable [antigravity-login](../antigravity-login). The CLI reports quotas by model group. New ACP turns supply token counts for estimating Gemini and Claude API value when a matching public price exists. Previous unmetered turns cannot be recovered. |
 | **Claude Agent** (Claude Pro/Max via Claude Code) | Claude Code's own login (macOS Keychain, or `~/.claude/.credentials.json`), sent to `api.anthropic.com/api/oauth/usage` | The token is only read. It is never refreshed, so Claude Code's session is never disturbed. |
 | **Anthropic** with an OAuth (Claude subscription) login | Same endpoint, with the token OpenCode stores | |
 | **OpenAI** with a Codex login ("Codex browser" or "Codex device code") | `chatgpt.com/backend-api/wham/usage`, with the token OpenCode stores and refreshes | |
@@ -84,7 +102,7 @@ Turn this off with `"codexRenew": false`.
   - ChatGPT and Codex tokens go to `chatgpt.com`.
   - Codex renewals go to `auth.openai.com`.
 - Claude Code's login is only read. It is never renewed or rewritten.
-- The only file the plugin ever writes is Codex's `auth.json`, when renewing it as described above. Results are cached in memory only.
+- OpenCode stores each meter's initial percentage, timestamp, reset time and tracking mode across restarts. The TUI downloads the public price catalog without sending model IDs, session data or credentials. Price calculations use aggregate statistics from OpenCode.
 
 ## Options
 
@@ -94,6 +112,8 @@ Turn this off with `"codexRenew": false`.
     {
       "package": "/path/to/opencode-usage-limits",
       "options": {
+        // If agy isn't on PATH or in ~/.local/bin, use the same path as antigravity-login
+        "antigravityBinary": "/absolute/path/to/agy",
         // Where Claude Code keeps its login, if not the default
         // (macOS Keychain, then $CLAUDE_CONFIG_DIR/.credentials.json or ~/.claude/.credentials.json)
         "claudeCredentialsFile": "/custom/path/.credentials.json",

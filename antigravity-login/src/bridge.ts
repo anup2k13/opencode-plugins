@@ -1,4 +1,4 @@
-import type { ContentBlock } from "@agentclientprotocol/sdk/unstable"
+import type { ContentBlock, PromptResponse } from "@agentclientprotocol/sdk/unstable"
 
 type Part = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } }
 type Message = { role: string; content: string | Part[] }
@@ -30,8 +30,26 @@ export function prompt(messages: Message[], resume: boolean): ContentBlock[] {
   return blocks
 }
 
+// agy reports cache separately from fresh input, but thoughts inside output.
+// OpenCode expects inclusive totals plus their cached/reasoning subsets.
+function chatUsage(usage: PromptResponse["usage"]) {
+  if (!usage) return
+  const { inputTokens, outputTokens, totalTokens } = usage
+  const read = usage.cachedReadTokens ?? 0
+  const write = usage.cachedWriteTokens ?? 0
+  const thoughts = usage.thoughtTokens ?? 0
+  if (![inputTokens, outputTokens, totalTokens, read, write, thoughts].every(n => Number.isSafeInteger(n) && n >= 0)) return
+  const input = totalTokens - outputTokens
+  if (thoughts > outputTokens || input < read + write || (input !== inputTokens + read + write && input !== inputTokens)) return
+  return {
+    prompt_tokens: input, completion_tokens: outputTokens, total_tokens: totalTokens,
+    prompt_tokens_details: { cached_tokens: read, cache_write_tokens: write },
+    completion_tokens_details: { reasoning_tokens: thoughts },
+  }
+}
+
 // OpenCode's native compatible protocol consumes chat-completion SSE in-process.
-export function stream(model: string, signal: AbortSignal, run: (write: (s: string) => void, signal: AbortSignal) => Promise<void>) {
+export function stream(model: string, signal: AbortSignal, run: (write: (s: string) => void, signal: AbortSignal) => Promise<PromptResponse["usage"]>) {
   const cancel = new AbortController()
   const combined = AbortSignal.any([signal, cancel.signal])
   const encoder = new TextEncoder()
@@ -39,15 +57,15 @@ export function stream(model: string, signal: AbortSignal, run: (write: (s: stri
   const created = Math.floor(Date.now() / 1000)
   return new Response(new ReadableStream({
     start(controller) {
-      function send(delta: object, finish_reason: string | null = null) {
+      function send(delta: object, finish_reason: string | null = null, usage?: ReturnType<typeof chatUsage>) {
         if (combined.aborted) return
-        const chunk = { id, created, model, object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason }] }
+        const chunk = { id, created, model, object: "chat.completion.chunk", usage, choices: [{ index: 0, delta, finish_reason }] }
         controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`))
       }
       send({ role: "assistant" })
-      void Promise.resolve().then(() => run(content => send({ content }), combined)).then(() => {
+      void Promise.resolve().then(() => run(content => send({ content }), combined)).then(usage => {
         if (cancel.signal.aborted) return
-        send({}, "stop")
+        send({}, "stop", chatUsage(usage))
         controller.enqueue(encoder.encode("data: [DONE]\n\n"))
         controller.close()
       }, error => controller.error(error))

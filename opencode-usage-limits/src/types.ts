@@ -9,6 +9,8 @@ export const WINDOW_LABEL: Record<WindowKey, string> = {
 }
 
 export interface UsageWindow {
+  /** Antigravity reports separate limits for each model group. */
+  readonly group?: string
   readonly key: WindowKey
   /** How much of the window is used, 0–100. */
   readonly usedPercent: number

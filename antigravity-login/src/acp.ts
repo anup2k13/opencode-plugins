@@ -79,6 +79,7 @@ export async function runTurn(turn: Turn) {
     prompting = true
     const result = await agent.request<PromptResponse>("session/prompt", { sessionId, prompt: turn.prompt })
     if (result.stopReason !== "end_turn") throw new Error(`Antigravity stopped: ${result.stopReason}`)
+    return result.usage
   } finally {
     prompting = false
     clearTimeout(startup)

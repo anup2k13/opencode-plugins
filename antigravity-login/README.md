@@ -67,7 +67,9 @@ If OpenCode can't find `agy`, replace the string in `plugins` with an object:
 - The CLI owns credentials, conversation history, tools, workspace instructions and MCP configuration. The plugin stores the ACP thread ID in OpenCode plugin storage. It doesn't copy tokens or start a proxy server.
 - Only permission requests sent by Antigravity can be reviewed in OpenCode. The plugin requests approval under `antigravity` and selects only **allow once**. Actions already permitted by CLI settings may run without prompting. OpenCode's native tool rules do not govern those actions. In Plan mode the plugin selects ACP `plan` and declines permission requests.
 - Use a dedicated OpenCode conversation for each Antigravity thread. On resume only new user messages are sent; edits to earlier history and turns with another provider aren't synchronized. A fork starts a new thread with the preceding text conversation.
-- Text and inline images are supported. OpenCode auxiliary generation and compaction are unsupported; Antigravity manages its own context. Token counts and costs aren't reported to OpenCode. If an ACP conversation was deleted, start a new OpenCode session.
+- Text and inline images are supported. OpenCode auxiliary generation and compaction are unsupported; Antigravity manages its own context. If an ACP conversation was deleted, start a new OpenCode session.
+- Completed turns forward the optional `session/prompt` response's `usage` counts to OpenCode, including cache and reasoning details. These are per-turn counts, not the context window size. Old turns and CLI versions that omit usage cannot be backfilled. [session-api-value](../session-api-value) and [opencode-usage-limits](../opencode-usage-limits) use these counts to estimate API value, not subscription charges.
+- This uses the unmodified `agy acp` interface described in [Google's Antigravity terms, section 6](https://antigravity.google/terms). No direct Google API access or credential extraction is needed.
 
 ## Development and distribution
 

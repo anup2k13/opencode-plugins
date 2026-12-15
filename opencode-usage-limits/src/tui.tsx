@@ -1,6 +1,8 @@
 /** @jsxImportSource @opentui/solid */
 import { Plugin } from "@opencode/plugin/tui"
-import { createMemo, createSignal, For, Match, Show, Switch, type Accessor } from "solid-js"
+import { createMemo, createResource, createSignal, For, Match, Show, Switch, type Accessor } from "solid-js"
+import { catalog, estimate, inQuotaGroup } from "./pricing.ts"
+import { baseline, windowValue, windowStart, type Baseline } from "./windows.ts"
 import { ago, bar, percent, resetLabel, severity } from "./format.ts"
 import { parseGoLimits } from "./providers/opencode-go.ts"
 import { UsageLimits } from "./rpc.ts"
@@ -47,14 +49,65 @@ export default Plugin.define({
       initial: { expanded: {} as Record<string, boolean>, entries: {} as Record<string, Entry> },
     })
     const [now, setNow] = createSignal(Date.now())
+    const [history, save] = context.storage.store("api-baselines", {
+      initial: { windows: {} as Record<string, Baseline> },
+    })
+    const meterID = (id: string, key: WindowKey, group?: string) => `${id}:${key}${group ? `:${group}` : ""}`
 
-    const providers = createMemo<Provider[]>(() =>
-      (context.data.location.integration.list(location()) ?? [])
-        .filter((integration) => integration.connections.length > 0)
+    async function remember(id: string, report: UsageReport) {
+      const changed = report.windows.filter((w) => {
+        const old = history.windows[meterID(id, w.key, w.group)]
+        return baseline(old, w, report.checkedAt) !== old
+      })
+      if (!changed.length) return
+      await save((draft) => {
+        for (const w of changed) {
+          const key = meterID(id, w.key, w.group)
+          draft.windows[key] = baseline(draft.windows[key], w, report.checkedAt)
+        }
+      })
+    }
+
+    async function apiValue(id: string, w: UsageWindow, at: number, base: Baseline): Promise<{ used: string; full?: string }> {
+      const from = windowStart(w, at)
+      if (from >= at || (w.resetsAt !== null && w.resetsAt <= at)) return { used: "n/a" }
+      try {
+        const stats = (start: number) => context.client.experimental.session.stats(
+          { from: start, to: at, tools: "none" }, { signal: AbortSignal.timeout(15_000) },
+        )
+        const sample = !base.complete && w.usedPercent > base.percent && base.at > from && base.at < at
+        const [prices, all, recent] = await Promise.all([catalog(), stats(from), sample ? stats(base.at) : undefined])
+        const models = context.data.location.model.list(location()) ?? []
+        const provider = id === "opencode" ? "opencode-go" : id
+        const cost = (data: typeof all) =>
+          estimate(data.models.filter((row) => inQuotaGroup(row.model, provider, w.group)), prices, models, true)
+        const recorded = cost(all)
+        if (id === "antigravity" && !recorded.priced) return { used: "n/a" }
+        const measured = recent && cost(recent)
+        // Older agy versions recorded zero tokens. A fully priced sample since
+        // installation can still calibrate the missing part of that window.
+        if (id === "antigravity" && recorded.missing && measured && !measured.missing && measured.usd > 0) {
+          return windowValue(base, w.usedPercent, { ...recorded, missing: 0 }, measured)
+        }
+        return windowValue(base, w.usedPercent, recorded, measured)
+      } catch {
+        return { used: "n/a" }
+      }
+    }
+
+    const providers = createMemo<Provider[]>(() => {
+      const connected = (context.data.location.integration.list(location()) ?? [])
+        .filter((integration) => integration.connections.length > 0 && integration.id !== "antigravity")
         .map((integration) => ({ id: integration.id as string, name: integration.name, metered: metered(integration) }))
-        .sort((a, b) => Number(b.metered) - Number(a.metered) || a.name.localeCompare(b.name)),
-    )
-    const syncProviders = () => context.data.location.integration.sync(location()).catch(() => {})
+      // antigravity-login registers a provider; agy owns the connection.
+      const agy = context.data.location.provider.list(location())?.find((p) => p.id === "antigravity" && p.activation !== "disabled")
+      if (agy) connected.push({ id: agy.id, name: agy.name, metered: true })
+      return connected.sort((a, b) => Number(b.metered) - Number(a.metered) || a.name.localeCompare(b.name))
+    })
+    const syncProviders = () => Promise.allSettled([
+      context.data.location.integration.sync(location()),
+      context.data.location.provider.sync(location()),
+    ])
 
     const setEntry = (id: string, patch: Partial<Entry>) =>
       update((draft) => {
@@ -73,6 +126,7 @@ export default Plugin.define({
           id === "opencode"
             ? parseGoLimits((await context.client.experimental.usage.limits({ location: location() }, { signal: AbortSignal.timeout(20_000) })).data)
             : ((await rpc.usage({ integrationID: id, refresh }, { location: location(), signal: AbortSignal.timeout(20_000) })) as UsageReport)
+        if (report.status === "ok") await remember(id, report).catch(() => {})
         setEntry(id, { loading: false, report, failure: undefined })
       } catch (error) {
         const text = error instanceof Error ? error.message : String(error)
@@ -109,13 +163,18 @@ export default Plugin.define({
       for (const provider of providers()) void check(provider.id)
     }
     void syncProviders().then(pollAll)
+    void context.data.location.model.sync(location()).catch(() => {})
     const timer = setInterval(pollAll, POLL_MS)
     const clock = setInterval(() => setNow(Date.now()), CLOCK_MS)
 
     // -------------------------------------------------------------------
     // Sidebar
     // -------------------------------------------------------------------
-    function WindowRow(props: { key: WindowKey; window: UsageWindow | undefined }) {
+    function WindowRow(props: { id: string; key: WindowKey; window: UsageWindow | undefined; at: number }) {
+      const [value] = createResource(
+        () => props.window && { id: props.id, w: { ...props.window }, at: props.at, base: history.windows[meterID(props.id, props.key, props.window.group)] },
+        ({ id, w, at, base }) => apiValue(id, w, at, baseline(base, w, at)),
+      )
       const color = () => {
         const level = props.window ? severity(props.window.usedPercent) : "normal"
         const t = context.theme.text
@@ -139,6 +198,8 @@ export default Plugin.define({
                 <text fg={color()}>{bar(window().usedPercent)}</text>
                 <text fg={color()}>{` ${percent(window().usedPercent).padStart(4)} used`}</text>
               </box>
+              <text fg={context.theme.text.muted}>{`       API ${value.loading ? "…" : value()?.used ?? "n/a"}`}</text>
+              <text fg={context.theme.text.muted}>{`       At 100% ${value.loading ? "…" : value()?.full ?? "n/a"}`}</text>
               <text fg={window().limited ? context.theme.text.feedback.error.base : context.theme.text.faint}>
                 {`${" ".repeat(7)}${window().limited ? "limit reached · " : ""}${resetLabel(window().resetsAt, now())}`}
               </text>
@@ -190,7 +251,17 @@ export default Plugin.define({
                 <Match when={report()}>
                   {(ok: Accessor<UsageReport>) => (
                     <box flexDirection="column">
-                      <For each={WINDOW_KEYS}>{(key) => <WindowRow key={key} window={ok().windows.find((window) => window.key === key)} />}</For>
+                      <For each={[...new Set(ok().windows.map((w) => w.group ?? ""))]}>
+                        {(group) => (
+                          <box flexDirection="column">
+                            <Show when={group}><text fg={context.theme.text.muted}>{group}</text></Show>
+                            <For each={WINDOW_KEYS}>{(key) => (
+                              <WindowRow id={props.provider.id} at={ok().checkedAt} key={key}
+                                window={ok().windows.find((w) => w.key === key && (w.group ?? "") === group)} />
+                            )}</For>
+                          </box>
+                        )}
+                      </For>
                       <text fg={context.theme.text.faint} wrapMode="word">
                         {[ok().plan, ok().via ? `via ${ok().via}` : undefined, `updated ${ago(ok().checkedAt, now())}`].filter(Boolean).join(" · ")}
                       </text>
