@@ -344,7 +344,8 @@ export default Plugin.define({
             { title: `Microphone: ${s.device || "system default"}`, value: "mic", category: "Recording" },
             { title: `Live preview while talking: ${onOff(s.livePreview)}`, value: "livePreview", category: "Recording" },
             { title: `Sounds: ${onOff(s.sounds)}`, value: "sounds", category: "Recording" },
-            { title: `Hands-free pause before stopping: ${(s.silenceStopMs / 1000).toFixed(1)}s`, value: "silence", category: "Recording" },
+            { title: `Stop automatically when I pause: ${onOff(s.autoStop)}`, value: "autoStop", category: "Recording", description: "then press Enter to send" },
+            { title: `Pause length before stopping: ${(s.silenceStopMs / 1000).toFixed(1)}s`, value: "silence", category: "Recording" },
             { title: `Auto-send after dictation: ${onOff(s.autoSubmit)}`, value: "autoSubmit", category: "Sending", description: `when ≥ ${s.autoSubmitMinWords} words` },
             { title: "Run diagnostics", value: "doctor", category: "Maintenance" },
             { title: "Delete a downloaded model…", value: "remove", category: "Maintenance" },
@@ -366,7 +367,7 @@ export default Plugin.define({
             break
           case "silence": {
             const value = await context.ui.dialog.select<number>({
-              title: "Stop hands-free recording after a pause of",
+              title: "Stop recording after a pause of",
               current: s.silenceStopMs,
               options: [1000, 1500, 1800, 2500, 3500, 5000].map((ms) => ({ title: `${(ms / 1000).toFixed(1)} seconds`, value: ms })),
             })
@@ -379,6 +380,7 @@ export default Plugin.define({
           case "remove":
             await removeModels()
             break
+          case "autoStop":
           case "removeFillers":
           case "voiceCommands":
           case "livePreview":
@@ -415,7 +417,7 @@ export default Plugin.define({
           palette: true,
           suggested: true,
           slash: { name: "voice", aliases: ["dictate", "mic"] },
-          run: run(() => controller.toggle("toggle")),
+          run: run(() => controller.toggle(settings().autoStop ? "handsfree" : "toggle")),
         },
       ],
     }))
@@ -475,11 +477,15 @@ export default Plugin.define({
           },
         },
         {
+          // Recording: stop now and send. Transcribing: send as soon as the text lands
+          // (otherwise Enter would submit the prompt before the dictation is in it).
           bind: "return",
-          title: "Stop dictation and send",
+          title: "Send dictation",
           group: "Voice",
-          enabled: () => status().phase === "recording",
-          run: run(() => controller.stop(true)),
+          enabled: () => status().phase === "recording" || status().phase === "transcribing",
+          run: () => {
+            controller.requestSubmit()
+          },
         },
       ],
     }))
@@ -514,7 +520,9 @@ export default Plugin.define({
                 <text fg={t.text.muted}>{`“${tail(s().preview, 48)}” `}</text>
               </Show>
               <text fg={t.text.faint}>
-                {`${shortcut()} ${s().submitAfter ? "send" : "insert"} · enter send · esc cancel${s().mode === "handsfree" ? " · stops on pause" : ""}`}
+                {s().mode === "handsfree"
+                  ? `stops when you pause · ${shortcut()} stop now · enter send · esc cancel`
+                  : `${shortcut()} ${s().submitAfter ? "send" : "insert"} · enter send · esc cancel`}
               </text>
             </Show>
             <Show when={s().phase === "transcribing"}>
@@ -522,7 +530,7 @@ export default Plugin.define({
               <Show when={s().preview}>
                 <text fg={t.text.muted}>{`“${tail(s().preview, 48)}” `}</text>
               </Show>
-              <text fg={t.text.faint}>esc cancel</text>
+              <text fg={t.text.faint}>{s().submitAfter ? "will send when ready · esc cancel" : "enter send when ready · esc cancel"}</text>
             </Show>
           </box>
         </Show>

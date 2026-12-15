@@ -89,9 +89,16 @@ interface Segment {
   failed?: boolean
 }
 
+/** Overridable pieces, so tests can run the controller without a microphone or model. */
+export interface ControllerDeps {
+  createRecorder?: (settings: Settings) => Recorder
+  transcribe?: typeof transcribe
+}
+
 interface Session {
   readonly mode: Mode
-  readonly submitAfter: boolean
+  /** Send the prompt once the transcript is inserted. Set by "dictate and send" or by Enter. */
+  submitAfter: boolean
   readonly model: ModelDef
   readonly modelDir: string
   readonly recognizer: string
@@ -130,7 +137,13 @@ export class VoiceController {
   readonly log: Log
   readonly installer: Installer
 
-  constructor(private readonly host: ControllerHost) {
+  private readonly transcribe: typeof transcribe
+
+  constructor(
+    private readonly host: ControllerHost,
+    private readonly deps: ControllerDeps = {},
+  ) {
+    this.transcribe = deps.transcribe ?? transcribe
     const settings = host.settings()
     this.installer = new Installer(settings.dataDir)
     this.log = new Log(settings.dataDir)
@@ -178,6 +191,26 @@ export class VoiceController {
         this.host.toast("Voice input is still downloading. Press Esc to cancel the download.", "info")
         return
     }
+  }
+
+  /**
+   * Enter during dictation: send the prompt as soon as the transcript is in it.
+   * While recording this stops now; while transcribing it queues the send, so
+   * pressing Enter right after you stop talking never sends a half-empty prompt.
+   */
+  requestSubmit(): boolean {
+    const session = this.session
+    if (!session) return false
+    if (this.status.phase === "recording") {
+      void this.stop(true)
+      return true
+    }
+    if (this.status.phase === "transcribing") {
+      session.submitAfter = true
+      this.setStatus({ submitAfter: true })
+      return true
+    }
+    return false
   }
 
   cancel(): boolean {
@@ -363,9 +396,12 @@ export class VoiceController {
     const order: Recorder["backend"][] =
       settings.recorder === "native" ? ["native"] : settings.recorder === "ffmpeg" ? ["ffmpeg"] : ["native", "ffmpeg"]
     const errors: string[] = []
+    if (this.deps.createRecorder) order.splice(0, order.length, "native")
     for (const backend of order) {
       let recorder: Recorder
-      if (backend === "native") {
+      if (this.deps.createRecorder) {
+        recorder = this.deps.createRecorder(settings)
+      } else if (backend === "native") {
         if (!nativeAudioAvailable()) {
           errors.push("OpenCode's built-in audio capture is not available in this version")
           continue
@@ -521,7 +557,7 @@ export class VoiceController {
     session.lastCut = cut
     session.speechSinceCut = false
     const audio = session.buffer.slice(segment.start, segment.end)
-    session.inflight = transcribe(audio, this.transcribeOptions(session))
+    session.inflight = this.transcribe(audio, this.transcribeOptions(session))
       .then((result) => {
         segment.text = result.text
         if (session === this.session && !session.stopping) this.setStatus({ preview: this.previewText(session) })
@@ -564,13 +600,13 @@ export class VoiceController {
     const session = this.session
     if (!session || session.stopping || this.status.phase !== "recording") return
     session.stopping = true
+    if (submitOverride) session.submitAfter = true
     if (session.timer) clearInterval(session.timer)
-    this.setStatus({ phase: "transcribing", levels: [], preview: this.previewText(session) })
+    this.setStatus({ phase: "transcribing", levels: [], preview: this.previewText(session), submitAfter: session.submitAfter })
     await session.recorder?.stop().catch(() => {})
     if (session.aborted) return
     this.cue("stop")
 
-    const submitAfter = submitOverride ?? session.submitAfter
     try {
       const raw = await this.finalTranscript(session)
       if (session.aborted) return
@@ -581,9 +617,14 @@ export class VoiceController {
         ms: Date.now() - session.startedAt,
         words: wordCount(cleaned.text),
       })
+      // Read after transcription: Enter may have been pressed while we were transcribing.
+      const submitAfter = session.submitAfter
       this.finish(session)
       if (!cleaned.text) {
-        this.host.toast("Didn't catch that: no speech was recognised.", "warning")
+        this.host.toast(
+          submitAfter ? "Didn't catch that: nothing was recognised, so nothing was sent." : "Didn't catch that: no speech was recognised.",
+          "warning",
+        )
         return
       }
       this.history.unshift({ text: cleaned.text, at: Date.now(), model: session.model.id })
@@ -597,6 +638,7 @@ export class VoiceController {
       const shouldSubmit =
         submitAfter || cleaned.submit || (settings.autoSubmit && wordCount(cleaned.text) >= settings.autoSubmitMinWords)
       if (shouldSubmit) setTimeout(() => this.host.submit(), 30)
+      else if (session.mode === "handsfree") this.host.toast("Dictation added to the prompt. Press Enter to send.", "info", undefined, 2500)
     } catch (error) {
       if (session.aborted || session.abort.signal.aborted) return
       this.finish(session)
@@ -622,11 +664,11 @@ export class VoiceController {
     const options = this.transcribeOptions(session)
     const failed = session.segments.some((segment) => segment.failed || segment.text === undefined)
     if (session.segments.length === 0 || failed) {
-      const result = await transcribe(session.buffer.all(), options)
+      const result = await this.transcribe(session.buffer.all(), options)
       return { text: result.text, speechSeconds: result.speechSeconds }
     }
     const tail = session.buffer.slice(session.lastCut)
-    const result = await transcribe(tail, options)
+    const result = await this.transcribe(tail, options)
     const pieces = [...session.segments.map((segment) => segment.text ?? ""), result.text]
     return { text: joinPieces(pieces), speechSeconds: session.buffer.length / SAMPLE_RATE }
   }

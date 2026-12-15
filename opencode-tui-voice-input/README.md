@@ -9,7 +9,7 @@ Private, offline voice input for the [OpenCode](https://opencode.ai) TUI. Press 
 ```
 ┃ Refactor the useAuth hook so it caches the session token▍
 ┃ Build · Opus 5.5
-● 0:07 ▂▃▅▇▅▃▂▁▁▁ “…caches the session token.”  ctrl+x v insert · enter send · esc cancel
+● 0:07 ▂▃▅▇▅▃▂▁▁▁ “…caches the session token.”  stops when you pause · ctrl+x v stop now · enter send · esc cancel
 ```
 
 ## Install
@@ -37,13 +37,20 @@ Every file is pinned to an exact URL and verified against a SHA-256 checksum bef
 
 ## Use
 
+1. Press <kbd>ctrl+x</kbd> <kbd>v</kbd> (or <kbd>F4</kbd>, or `/voice`) and speak.
+2. Stop talking. After a short pause (1.8 s by default) recording ends by itself and the transcript is put in the prompt. **Nothing is sent yet**, so you can read and edit it.
+3. Press <kbd>Enter</kbd> to send it to OpenCode.
+
+If you press <kbd>Enter</kbd> while still talking, or during the moment it's transcribing, the dictation is sent as soon as the text is ready. The prompt is never sent half-empty.
+
 | Action | Keys / command |
 |---|---|
 | Start dictation | <kbd>ctrl+x</kbd> <kbd>v</kbd> (leader + v), <kbd>F4</kbd>, `/voice` |
-| Stop and insert into the prompt | the same shortcut again |
-| Stop, insert **and send** | <kbd>Enter</kbd> while recording |
+| Finish | just pause; or press the shortcut again to stop right away |
+| Send | <kbd>Enter</kbd>, after the text is in the prompt or during dictation |
 | Cancel (nothing is inserted) | <kbd>Esc</kbd> while recording or transcribing |
-| Hands-free (stops when you pause) | `/voice-handsfree` |
+| Turn auto-stop off (press the shortcut again to stop) | `/voice-settings` → "Stop automatically when I pause", or `"autoStop": false` |
+| Hands-free when auto-stop is off | `/voice-handsfree` |
 | Dictate and send in one go | `/voice-send` |
 | Settings menu | `/voice-settings` |
 | Pick model · microphone · language | `/voice-model` · `/voice-mic` · `/voice-language` |
@@ -58,7 +65,7 @@ All commands are also in the command palette (<kbd>ctrl+p</kbd>, search "voice")
 
 - **Live preview.** While you talk, finished sentences are transcribed in the background and shown under the prompt, so the final result arrives faster on long dictations.
 - **Smart insertion.** Text goes into whichever text box had focus when you started (usually the prompt) at the cursor, with a space added when needed. Your existing draft is never replaced.
-- **Hands-free mode.** Recording stops by itself after a pause (1.8 s by default, adjustable).
+- **Auto-stop.** Recording stops by itself when you pause (1.8 s by default, adjustable in `/voice-settings`). A short pause mid-sentence doesn't cut you off, and it never stops before you've said anything.
 - **Safety stops.** Recording is cancelled after 20 s with no speech and stops at 5 minutes. A blocked microphone is detected and you get exact steps to fix the OS permission.
 - **Clean output.**
   - Filler words ("um", "uh") are removed.
@@ -108,7 +115,8 @@ Most settings can be changed from `/voice-settings`. You can also set defaults a
         "device": "",                    // microphone name; "" = system default
         "autoSubmit": false,
         "autoSubmitMinWords": 3,
-        "silenceStopMs": 1800,           // hands-free pause length
+        "autoStop": true,                // stop on a pause, insert, wait for Enter
+        "silenceStopMs": 1800,           // pause length that ends a dictation
         "noSpeechTimeoutMs": 20000,
         "maxDurationSec": 300,
         "livePreview": true,
@@ -143,7 +151,8 @@ Run `/voice-doctor` first. It checks the engine, the model and the microphone, a
 - **Wrong microphone:** pick one with `/voice-mic`.
 - **The shortcut doesn't fire:** some terminals swallow F-keys. Use <kbd>ctrl+x</kbd> <kbd>v</kbd>, `/voice`, or set your own `keybind`.
 - **Words like product names come out wrong:** add them with `/voice-vocab`.
-- **Hold-to-talk:** terminals don't report key releases to OpenCode plugins, so dictation is press-to-start / press-to-stop, or hands-free.
+- **It stops while I'm still thinking:** raise the pause length in `/voice-settings`, or turn auto-stop off.
+- **Hold-to-talk:** terminals don't report key releases to OpenCode plugins, so dictation is press-to-start with auto-stop (or press again to stop).
 
 Data lives in `~/.local/share/opencode-tui-voice-input` (macOS/Linux) or `%LOCALAPPDATA%\opencode-tui-voice-input` (Windows). Delete that folder to remove everything.
 

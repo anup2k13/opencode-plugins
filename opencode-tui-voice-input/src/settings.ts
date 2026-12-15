@@ -15,7 +15,12 @@ export interface Settings {
   autoSubmit: boolean
   /** Auto-submit only when the dictation has at least this many words. */
   autoSubmitMinWords: number
-  /** Hands-free mode stops after this much silence (ms). */
+  /**
+   * The main shortcut stops by itself when you pause, puts the transcript in the
+   * prompt, and waits for Enter. Off: press the shortcut again to stop.
+   */
+  autoStop: boolean
+  /** Auto-stop after this much silence (ms). */
   silenceStopMs: number
   /** Cancel when nothing has been said for this long (ms). 0 disables. */
   noSpeechTimeoutMs: number
@@ -50,6 +55,7 @@ export function defaultSettings(): Settings {
     recorder: "auto",
     autoSubmit: false,
     autoSubmitMinWords: 3,
+    autoStop: true,
     silenceStopMs: 1800,
     noSpeechTimeoutMs: 20000,
     maxDurationSec: 300,
@@ -80,6 +86,7 @@ const VALIDATORS: Record<keyof Settings, Validator> = {
   recorder: (value) => value === "auto" || value === "native" || value === "ffmpeg",
   autoSubmit: isBoolean,
   autoSubmitMinWords: isNumber(0, 1000),
+  autoStop: isBoolean,
   silenceStopMs: isNumber(300, 60000),
   noSpeechTimeoutMs: isNumber(0, 600000),
   maxDurationSec: isNumber(5, 3600),
