@@ -1,0 +1,56 @@
+{
+  "name": "opencode-usage-limits",
+  "version": "0.1.0",
+  "description": "See the 5-hour and weekly usage limits of your connected providers (Claude, ChatGPT, OpenCode Go) in the OpenCode sidebar. Each provider starts collapsed; expand one to see its limits.",
+  "type": "module",
+  "license": "MIT",
+  "author": "anup2k13",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anup2k13/opencode-plugins.git",
+    "directory": "opencode-usage-limits"
+  },
+  "homepage": "https://github.com/anup2k13/opencode-plugins/tree/main/opencode-usage-limits#readme",
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "usage",
+    "limits",
+    "quota",
+    "claude",
+    "chatgpt",
+    "codex",
+    "sidebar"
+  ],
+  "exports": {
+    ".": "./src/server.ts",
+    "./tui": "./src/tui.tsx",
+    "./rpc": "./src/rpc.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "engines": {
+    "opencode": ">=2.5.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "peerDependencies": {
+    "@opencode/plugin": ">=2.5.0",
+    "@opentui/core": ">=0.8.0",
+    "@opentui/solid": ">=0.8.0",
+    "solid-js": ">=1.9.0"
+  },
+  "devDependencies": {
+    "@opencode/plugin": "2.5.1",
+    "@opencode/theme": "2.5.1",
+    "@opentui/core": "0.9.17",
+    "@opentui/solid": "0.9.17",
+    "@types/bun": "latest",
+    "solid-js": "1.9.9",
+    "typescript": "5.9.3"
+  }
+}
