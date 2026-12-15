@@ -1,0 +1,57 @@
+import type { ContentBlock } from "@agentclientprotocol/sdk/unstable"
+
+type Part = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } }
+type Message = { role: string; content: string | Part[] }
+
+// ACP retains earlier turns. Only send the pending user messages on resume.
+export function prompt(messages: Message[], resume: boolean): ContentBlock[] {
+  const last = messages.findLastIndex(m => m.role === "assistant")
+  const blocks: ContentBlock[] = []
+  if (!resume && last >= 0) {
+    const transcript = messages.slice(0, last + 1)
+      .filter(m => ["user", "assistant"].includes(m.role) && m.content)
+      .map(m => `${m.role}: ${typeof m.content === "string" ? m.content : m.content.map(p => p.type === "text" ? p.text : "").join("\n")}`)
+    blocks.push({ type: "text", text: `Previous conversation:\n${transcript.join("\n")}\n\nCurrent request:\n` })
+  }
+  const historyLength = blocks.length
+  for (const m of messages.slice(last + 1)) {
+    if (m.role !== "user") continue
+    if (typeof m.content === "string") blocks.push({ type: "text", text: m.content })
+    else for (const p of m.content) {
+      if (p.type === "text") blocks.push(p)
+      else {
+        const match = /^data:(image\/[^;]+);base64,(.+)$/.exec(p.image_url.url)
+        if (!match) throw new Error("Antigravity requires inline image data")
+        blocks.push({ type: "image", mimeType: match[1], data: match[2] })
+      }
+    }
+  }
+  if (blocks.length === historyLength) throw new Error("No user prompt for Antigravity")
+  return blocks
+}
+
+// OpenCode's native compatible protocol consumes chat-completion SSE in-process.
+export function stream(model: string, signal: AbortSignal, run: (write: (s: string) => void, signal: AbortSignal) => Promise<void>) {
+  const cancel = new AbortController()
+  const combined = AbortSignal.any([signal, cancel.signal])
+  const encoder = new TextEncoder()
+  const id = `chatcmpl-${crypto.randomUUID()}`
+  const created = Math.floor(Date.now() / 1000)
+  return new Response(new ReadableStream({
+    start(controller) {
+      function send(delta: object, finish_reason: string | null = null) {
+        if (combined.aborted) return
+        const chunk = { id, created, model, object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason }] }
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`))
+      }
+      send({ role: "assistant" })
+      void Promise.resolve().then(() => run(content => send({ content }), combined)).then(() => {
+        if (cancel.signal.aborted) return
+        send({}, "stop")
+        controller.enqueue(encoder.encode("data: [DONE]\n\n"))
+        controller.close()
+      }, error => controller.error(error))
+    },
+    cancel() { cancel.abort() },
+  }), { headers: { "content-type": "text/event-stream" } })
+}
