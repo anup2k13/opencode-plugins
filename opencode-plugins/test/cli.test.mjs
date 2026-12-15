@@ -18,6 +18,7 @@ test("resolve accepts keys, packages and short names", () => {
   assert.equal(resolve(["@anup2k13/opencode-usage-limits@latest"])[0].key, "opencode-usage-limits")
   assert.equal(resolve(["voice-input"])[0].key, "opencode-tui-voice-input")
   assert.equal(resolve(["usage-limits"])[0].key, "opencode-usage-limits")
+  assert.equal(resolve(["copilot-fusion"])[0].key, "opencode-copilot-fusion")
   assert.throws(() => resolve(["other"]), /Unknown plugin/)
 })
 

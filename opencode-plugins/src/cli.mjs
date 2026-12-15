@@ -27,6 +27,14 @@ export const PLUGINS = [
     summary: "5-hour and weekly usage limits for Antigravity, Claude, ChatGPT and OpenCode Go in the sidebar",
     opencode: "2.5.0",
   },
+  {
+    key: "opencode-copilot-fusion",
+    pkg: "@anup2k13/opencode-copilot-fusion",
+    title: "Copilot Fusion",
+    summary: "GitHub Copilot Fusion model router with Single, Cascade and Critique patterns",
+    opencode: "2.4.0",
+    note: "Needs a GitHub Copilot login in OpenCode (`opencode auth`) or COPILOT_GITHUB_TOKEN.",
+  },
 ]
 
 const HELP = `Install OpenCode plugins by anup2k13.
