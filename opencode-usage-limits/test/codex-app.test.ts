@@ -277,4 +277,16 @@ describe("OpenAI limits", () => {
     expect(result.status).toBe("ok")
     expect(result.via).toBeNull()
   })
+
+  test("both logins give the same windows, with exact reset times and lengths", async () => {
+    stubOpenAI()
+    const direct = sourceFor("openai", { type: "credential", id: "c", method: "oauth" }, { type: "oauth", access: codexToken, methodID: "chatgpt-browser" })
+    const own = await readUsage(direct, { readCodex: none })
+    const viaCodex = await readUsage(sharing, { readCodex: async () => login(), renewCodex: noRenew })
+    expect(viaCodex.windows).toEqual(own.windows)
+    expect(own.windows).toEqual([
+      { key: "five_hour", usedPercent: 20, resetsAt: usageBody.rate_limit.primary_window.reset_at * 1000, windowMs: 18000_000, limited: false },
+      { key: "weekly", usedPercent: 60, resetsAt: usageBody.rate_limit.secondary_window.reset_at * 1000, windowMs: 604800_000, limited: false },
+    ])
+  })
 })

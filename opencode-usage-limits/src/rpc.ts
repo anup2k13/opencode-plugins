@@ -12,6 +12,7 @@ const usageWindow = {
     group: { type: "string" },
     usedPercent: { type: "number" },
     resetsAt: nullableNumber,
+    windowMs: { type: "number" },
     limited: { type: "boolean" },
   },
   required: ["key", "usedPercent", "resetsAt", "limited"],

@@ -16,6 +16,8 @@ export interface UsageWindow {
   readonly usedPercent: number
   /** When the window resets (ms since epoch), if the provider said. */
   readonly resetsAt: number | null
+  /** The window's length (ms) when the provider reports it; otherwise 5 hours or 7 days by `key`. */
+  readonly windowMs?: number
   /** The provider is refusing requests until the window resets. */
   readonly limited: boolean
 }

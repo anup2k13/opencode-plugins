@@ -69,21 +69,24 @@ export default Plugin.define({
     }
 
     async function apiValue(id: string, w: UsageWindow, at: number, base: Baseline): Promise<{ used: string; full?: string }> {
-      const from = windowStart(w, at)
-      if (from >= at || (w.resetsAt !== null && w.resetsAt <= at)) return { used: "n/a" }
+      // After an early reset the window starts at that reset, possibly right now.
+      const from = windowStart(w, at, base)
+      if (from > at || (w.resetsAt !== null && w.resetsAt <= at)) return { used: "n/a" }
+      if (from === at) return windowValue(base, w.usedPercent, { usd: 0, priced: 0, missing: 0 })
       try {
         const stats = (start: number) => context.client.experimental.session.stats(
           { from: start, to: at, tools: "none" }, { signal: AbortSignal.timeout(15_000) },
         )
-        const sample = !base.complete && w.usedPercent > base.percent && base.at > from && base.at < at
-        const [prices, all, recent] = await Promise.all([catalog(), stats(from), sample ? stats(base.at) : undefined])
+        const sample = !base.complete && w.usedPercent > base.percent && base.at >= from && base.at < at
+        const [prices, all, recent] = await Promise.all([catalog(), stats(from), sample && base.at > from ? stats(base.at) : undefined])
         const models = context.data.location.model.list(location()) ?? []
         const provider = id === "opencode" ? "opencode-go" : id
         const cost = (data: typeof all) =>
           estimate(data.models.filter((row) => inQuotaGroup(row.model, provider, w.group)), prices, models, true)
         const recorded = cost(all)
         if (id === "antigravity" && !recorded.priced) return { used: "n/a" }
-        const measured = recent && cost(recent)
+        // Counting from a reset point, the whole recorded window is the sample.
+        const measured = sample ? cost(recent ?? all) : undefined
         // Older agy versions recorded zero tokens. A fully priced sample since
         // installation can still calibrate the missing part of that window.
         if (id === "antigravity" && recorded.missing && measured && !measured.missing && measured.usd > 0) {

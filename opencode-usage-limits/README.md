@@ -27,9 +27,17 @@ Each meter shows what the tokens would cost at public API rates in USD. This is 
 - **From a fresh window:** the plugin prices OpenCode's recorded usage directly, without extrapolation. Five-hour and weekly windows reset independently.
 - **Starting partway through:** the first check saves a separate baseline for each meter. Until both percentage and recorded cost increase, `logged` shows what OpenCode can already account for. If usage rises from 10% to 15% while OpenCode records $2, the estimate is `$2 × 15 / 5 = $6` used and `$40` at 100%. The estimate never falls below the recorded amount. `At 100%` assumes the same future cost per percentage point.
 - **At 100%:** from the first reading, the forecast uses recorded cost divided by the fraction used. It can be low if OpenCode missed earlier activity. Once a mid-window sample is available, the forecast uses the observed rate for the remaining percentage.
+- **Early resets:** Claude limit resets and Codex banked, granted or purchased resets can empty a window before it is due. Claude keeps the old reset time, while ChatGPT may move it. If a percentage falls by more than one point before the window ends, the plugin treats this as a reset and counts dollars only from that check. Smaller drops are treated as rounding.
+  - If the meter reads 0% at that check, it is tracked like a fresh window.
+  - If the provider moved the reset time later, the new window's start is used.
+  - ChatGPT starts a new period at the first Codex request after a reset and moves the reset time. Until then the reset time is an estimate that moves forward at each check, and nothing is counted. Once the period starts, dollars are counted from that request, not from the check that noticed it. This also works if the reset was missed because OpenCode was closed, even if usage has since passed the old percentage.
+  - If usage resumed before the plugin saw the reset, for example because OpenCode was closed, the remaining percentage is estimated as described above. The cost between the reset and that check is not counted directly.
+  - A partial reset, such as a Claude reset that returns only one model family's weekly usage, is handled the same way.
+  - Each meter (5-hour, weekly, and each Antigravity model group) is checked separately, so resetting one does not affect the others.
+  - Providers don't report when a reset happened. When the reset time doesn't move (Claude, or ChatGPT before its new period starts), the reset point can be up to one check (about five minutes) late, or later if OpenCode was closed.
 - **Missing data:** `waiting` means the percentage or recorded cost is still zero. `partial` excludes unpriced usage; `n/a` means a price or the usage data was unavailable. The plugin does not extrapolate from incomplete pricing.
 
-Amounts use OpenCode's per-model session statistics across all projects on the connected server, filtered by provider. Window start is the reported reset minus five hours or seven days. Without a reset time the plugin uses a trailing window. Rates come from [models.dev](https://models.dev/api.json), with OpenCode's model prices as fallback. Input, output, reasoning and cached tokens are priced separately; absent cache rates use the input rate.
+Amounts use OpenCode's per-model session statistics across all projects on the connected server, filtered by provider. Window start is the reported reset minus the window's length, or the detected early reset if that is later. ChatGPT reports each window's length, so an allowance longer than a week is shown in the weekly row and priced over its full length. Other providers use five hours or seven days. Without a reset time the plugin uses a trailing window. Rates come from [models.dev](https://models.dev/api.json), with OpenCode's model prices as fallback. Input, output, reasoning and cached tokens are priced separately; absent cache rates use the input rate.
 
 The provider percentage can include other apps. OpenCode statistics cannot separate accounts on the same provider or reconstruct per-request long-context tiers, so window totals use base rates. Changes in models, rounded percentages, and activity outside OpenCode can affect projections.
 
@@ -102,7 +110,7 @@ Turn this off with `"codexRenew": false`.
   - ChatGPT and Codex tokens go to `chatgpt.com`.
   - Codex renewals go to `auth.openai.com`.
 - Claude Code's login is only read. It is never renewed or rewritten.
-- OpenCode stores each meter's initial percentage, timestamp, reset time and tracking mode across restarts. The TUI downloads the public price catalog without sending model IDs, session data or credentials. Price calculations use aggregate statistics from OpenCode.
+- OpenCode stores each meter's initial and highest percentage, timestamp, reset time, tracking mode and any detected early reset across restarts. The TUI downloads the public price catalog without sending model IDs, session data or credentials. Price calculations use aggregate statistics from OpenCode.
 
 ## Options
 

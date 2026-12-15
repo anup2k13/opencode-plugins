@@ -49,11 +49,16 @@ const HOUR = 3600
 
 function parseWindow(value: unknown, fallback: UsageWindow["key"], nowMs: number): UsageWindow | undefined {
   if (!isRecord(value) || !isFiniteNumber(value.used_percent)) return undefined
-  const seconds = isFiniteNumber(value.limit_window_seconds) ? value.limit_window_seconds : undefined
+  // Codex treats a length of 0 or less as unknown (codex-rs backend-client).
+  const seconds = isFiniteNumber(value.limit_window_seconds) && value.limit_window_seconds > 0 ? value.limit_window_seconds : undefined
   // Plans differ in which window is "primary", so go by its length when given.
   const key: UsageWindow["key"] = seconds === undefined ? fallback : seconds <= 24 * HOUR ? "five_hour" : "weekly"
-  const resetsAt = parseTime(value.reset_at) ?? (isFiniteNumber(value.reset_after_seconds) ? nowMs + value.reset_after_seconds * 1000 : null)
-  return { key, usedPercent: clampPercent(value.used_percent), resetsAt, limited: value.used_percent >= 100 }
+  // `reset_at` is absolute (Unix seconds) and stable between polls; `reset_after_seconds` is relative.
+  const resetAt = isFiniteNumber(value.reset_at) && value.reset_at <= 0 ? null : parseTime(value.reset_at)
+  const after = isFiniteNumber(value.reset_after_seconds) && value.reset_after_seconds >= 0 ? nowMs + value.reset_after_seconds * 1000 : null
+  const window: UsageWindow = { key, usedPercent: clampPercent(value.used_percent), resetsAt: resetAt ?? after, limited: value.used_percent >= 100 }
+  // The reported length keeps the cost window exact, e.g. for a plan's monthly allowance.
+  return seconds === undefined ? window : { ...window, windowMs: seconds * 1000 }
 }
 
 export function parseChatGptUsage(data: unknown, nowMs = Date.now()): { plan: string | null; windows: UsageWindow[] } {

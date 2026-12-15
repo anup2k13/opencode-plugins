@@ -51,9 +51,36 @@ describe("ChatGPT", () => {
     )
     expect(plan).toBe("ChatGPT Plus")
     expect(windows).toEqual([
-      { key: "five_hour", usedPercent: 34, resetsAt: 1797400000 * 1000, limited: false },
-      { key: "weekly", usedPercent: 7, resetsAt: now + 60_000, limited: false },
+      { key: "five_hour", usedPercent: 34, resetsAt: 1797400000 * 1000, windowMs: 18000_000, limited: false },
+      { key: "weekly", usedPercent: 7, resetsAt: now + 60_000, windowMs: 604800_000, limited: false },
     ])
+  })
+
+  test("keeps a longer allowance's real length and tolerates odd window fields", () => {
+    const now = 1_000_000
+    const read = (window: unknown, secondary = false) =>
+      parseChatGptUsage({ rate_limit: { [secondary ? "secondary_window" : "primary_window"]: window } }, now).windows
+    // Go's allowance is monthly: still shown in the weekly row, but priced over its real length.
+    expect(read({ used_percent: 12, limit_window_seconds: 2592000, reset_at: 1797400000 })).toEqual([
+      { key: "weekly", usedPercent: 12, resetsAt: 1797400000 * 1000, windowMs: 2592000_000, limited: false },
+    ])
+    // A zero, negative or non-numeric length is unknown: fall back to the slot, without a length.
+    for (const seconds of [0, -5, "18000", null]) {
+      expect(read({ used_percent: 5, limit_window_seconds: seconds, reset_at: 1797400000 }, true)).toEqual([
+        { key: "weekly", usedPercent: 5, resetsAt: 1797400000 * 1000, limited: false },
+      ])
+    }
+    // An empty reset time falls back to the relative one; a negative relative one is ignored.
+    expect(read({ used_percent: 5, limit_window_seconds: 18000, reset_at: 0, reset_after_seconds: 30 })[0]?.resetsAt).toBe(now + 30_000)
+    expect(read({ used_percent: 5, limit_window_seconds: 18000, reset_at: null, reset_after_seconds: -1 })[0]?.resetsAt).toBeNull()
+    expect(read({ used_percent: 5, reset_at: "soon" })[0]?.resetsAt).toBeNull()
+    // Extra fields (reset credits, additional per-model limits) don't change the main windows.
+    const { windows } = parseChatGptUsage({
+      rate_limit: { primary_window: { used_percent: 5, limit_window_seconds: 18000, reset_at: 1797400000 } },
+      rate_limit_reset_credits: { available_count: "two" },
+      additional_rate_limits: [{ limit_name: "other", metered_feature: "other", rate_limit: { primary_window: { used_percent: 90 } } }],
+    }, now)
+    expect(windows).toEqual([{ key: "five_hour", usedPercent: 5, resetsAt: 1797400000 * 1000, windowMs: 18000_000, limited: false }])
   })
 
   test("a plan with only a weekly window doesn't show it as 5-hour", () => {
