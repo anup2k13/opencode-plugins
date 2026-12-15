@@ -339,7 +339,12 @@ export default Plugin.define({
             { title: `Model: ${model.name}`, value: "model", category: "Recognition", description: model.languages },
             { title: `Language: ${s.language}`, value: "language", category: "Recognition" },
             { title: `Vocabulary fixes: ${Object.keys(s.replacements).length}`, value: "vocab", category: "Recognition" },
-            { title: `Remove filler words (um, uh): ${onOff(s.removeFillers)}`, value: "removeFillers", category: "Recognition" },
+            {
+              title: `Clean up my speech: ${s.cleanup}`,
+              value: "cleanup",
+              category: "Recognition",
+              description: s.cleanup === "full" ? "fillers, repeats, false starts, self-corrections" : s.cleanup === "light" ? "only um/uh, stutters, repeated words" : "verbatim",
+            },
             { title: `Spoken commands (“new line”, “send it”): ${onOff(s.voiceCommands)}`, value: "voiceCommands", category: "Recognition" },
             { title: `Microphone: ${s.device || "system default"}`, value: "mic", category: "Recording" },
             { title: `Live preview while talking: ${onOff(s.livePreview)}`, value: "livePreview", category: "Recording" },
@@ -365,6 +370,23 @@ export default Plugin.define({
           case "mic":
             await chooseMicrophone()
             break
+          case "cleanup": {
+            const value = await context.ui.dialog.select<Settings["cleanup"]>({
+              title: "Clean up my speech",
+              current: s.cleanup,
+              options: [
+                {
+                  title: "Full (recommended)",
+                  value: "full",
+                  description: "Drops um/uh, “you know”, “like”, repeats and false starts; applies “sorry, I mean…” corrections",
+                },
+                { title: "Light", value: "light", description: "Only um/uh, stutters and repeated words" },
+                { title: "Off", value: "off", description: "Exactly what the speech model heard" },
+              ],
+            })
+            if (value !== undefined) await save({ cleanup: value })
+            break
+          }
           case "silence": {
             const value = await context.ui.dialog.select<number>({
               title: "Stop recording after a pause of",
@@ -381,7 +403,6 @@ export default Plugin.define({
             await removeModels()
             break
           case "autoStop":
-          case "removeFillers":
           case "voiceCommands":
           case "livePreview":
           case "sounds":

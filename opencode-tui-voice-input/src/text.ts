@@ -1,7 +1,9 @@
 /** Turns raw recognizer output into text ready for the prompt. */
+import { tidySpeech, type CleanupLevel } from "./disfluency.ts"
 
 export interface CleanOptions {
-  readonly removeFillers: boolean
+  /** How much spoken mess (fillers, repeats, false starts, self-corrections) to tidy away. */
+  readonly cleanup: CleanupLevel
   readonly voiceCommands: boolean
   /** Spoken phrase → replacement, e.g. { "open code": "OpenCode" }. */
   readonly replacements: Readonly<Record<string, string>>
@@ -39,8 +41,6 @@ const PHANTOMS = new Set([
   "foreign",
   "subtitles by the amara org community",
 ])
-
-const FILLERS = /(^|[\s,.;!?])(?:u+h+m*|u+m+|e+r+m+|h+m+|m+h*m+|a+h+m*)(?=$|[\s,.;!?])[,.]?/gi
 
 const SEND_COMMANDS = /[\s,.;!?]*\b(?:send it|send that|send now|submit it|submit|over and out)[\s.!?]*$/i
 
@@ -93,18 +93,6 @@ export function cleanTranscript(raw: string, options: CleanOptions): Cleaned {
   if (!compare) return { text: "", submit: false }
   if (PHANTOMS.has(compare) && options.speechSeconds < 2.5) return { text: "", submit: false }
 
-  if (options.removeFillers) {
-    text = text
-      .replace(FILLERS, "$1")
-      .replace(/\s+([,.;!?])/g, "$1")
-      .replace(/^[,.;\s]+/, "")
-      .replace(/([,.;!?])[,.;]+/g, "$1")
-      .replace(/\s+/g, " ")
-      .trim()
-    // Re-capitalise when a leading filler was removed.
-    text = text.replace(/^\p{Ll}/u, (letter) => (raw.trim().match(/^\p{Lu}/u) ? letter.toUpperCase() : letter))
-  }
-
   let submit = false
   if (options.voiceCommands) {
     if (SEND_COMMANDS.test(text)) {
@@ -116,6 +104,8 @@ export function cleanTranscript(raw: string, options: CleanOptions): Cleaned {
       .replace(/[\s,;]*\bnew line\b[\s,.;]*/gi, "\n")
       .replace(/^\n+|\n+$/g, "")
   }
+
+  text = tidySpeech(text, options.cleanup)
 
   for (const [phrase, replacement] of Object.entries(options.replacements)) {
     const matcher = phraseRegExp(phrase)

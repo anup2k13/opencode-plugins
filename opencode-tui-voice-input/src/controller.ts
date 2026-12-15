@@ -589,7 +589,7 @@ export class VoiceController {
 
   private cleanOptions(settings: Settings) {
     return {
-      removeFillers: settings.removeFillers,
+      cleanup: settings.cleanup,
       voiceCommands: settings.voiceCommands,
       replacements: settings.replacements,
     }

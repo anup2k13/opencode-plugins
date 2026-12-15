@@ -1,4 +1,5 @@
 import { DEFAULT_MODEL_ID, findModel } from "./catalog.ts"
+import type { CleanupLevel } from "./disfluency.ts"
 import { defaultDataDir, defaultThreads } from "./platform.ts"
 
 export type RecorderChoice = "auto" | "native" | "ffmpeg"
@@ -31,7 +32,12 @@ export interface Settings {
   /** Short tones on start / stop / cancel. */
   sounds: boolean
   soundVolume: number
-  removeFillers: boolean
+  /**
+   * Tidy spoken mess into a clean sentence (rules only, no AI):
+   * full: fillers, repeats, stutters, false starts, self-corrections, "you know", "like"…
+   * light: only um/uh, stutters and repeated words. off: verbatim.
+   */
+  cleanup: CleanupLevel
   /** "new line", "new paragraph", and a trailing "send it" / "submit". */
   voiceCommands: boolean
   /** Spoken phrase → text to insert, e.g. { "open code": "OpenCode" }. */
@@ -62,7 +68,7 @@ export function defaultSettings(): Settings {
     livePreview: true,
     sounds: true,
     soundVolume: 0.4,
-    removeFillers: true,
+    cleanup: "full",
     voiceCommands: false,
     replacements: {},
     threads: defaultThreads(),
@@ -93,7 +99,7 @@ const VALIDATORS: Record<keyof Settings, Validator> = {
   livePreview: isBoolean,
   sounds: isBoolean,
   soundVolume: isNumber(0, 1),
-  removeFillers: isBoolean,
+  cleanup: (value) => value === "full" || value === "light" || value === "off",
   voiceCommands: isBoolean,
   replacements: (value) =>
     !!value && typeof value === "object" && !Array.isArray(value) && Object.values(value).every((entry) => typeof entry === "string"),
@@ -103,6 +109,12 @@ const VALIDATORS: Record<keyof Settings, Validator> = {
   recognizerPath: isString,
   modelDir: isString,
   ffmpegPath: isString,
+}
+
+/** Older versions had a removeFillers on/off switch. */
+function legacy(input: unknown): Partial<Settings> {
+  if (input && typeof input === "object" && (input as Record<string, unknown>).removeFillers === false) return { cleanup: "off" }
+  return {}
 }
 
 /** Keeps only known keys with valid values. */
@@ -123,7 +135,7 @@ export function sanitize(input: unknown): Partial<Settings> {
  */
 export function resolveSettings(options: unknown, stored: unknown): Settings {
   const base = defaultSettings()
-  const merged: Settings = { ...base, ...sanitize(options), ...sanitize(stored) }
+  const merged: Settings = { ...base, ...legacy(options), ...sanitize(options), ...legacy(stored), ...sanitize(stored) }
   // An empty replacement stored from the TUI removes one that came from cli.json.
   merged.replacements = Object.fromEntries(
     Object.entries({ ...sanitize(options).replacements, ...sanitize(stored).replacements }).filter(([phrase, value]) => phrase.trim() && value !== ""),

@@ -78,7 +78,7 @@ const options = {
 }
 
 const clean = (text: string, speechSeconds: number) =>
-  cleanTranscript(text, { removeFillers: true, voiceCommands: false, replacements: {}, speechSeconds }).text
+  cleanTranscript(text, { cleanup: "full", voiceCommands: false, replacements: {}, speechSeconds }).text
 
 const short = await transcribe(audio, options)
 console.log(`\nshort (${(audio.length / SAMPLE_RATE).toFixed(1)}s audio, ${short.elapsedMs} ms):\n  ${clean(short.text, short.speechSeconds)}`)

@@ -67,10 +67,28 @@ All commands are also in the command palette (<kbd>ctrl+p</kbd>, search "voice")
 - **Smart insertion.** Text goes into whichever text box had focus when you started (usually the prompt) at the cursor, with a space added when needed. Your existing draft is never replaced.
 - **Auto-stop.** Recording stops by itself when you pause (1.8 s by default, adjustable in `/voice-settings`). A short pause mid-sentence doesn't cut you off, and it never stops before you've said anything.
 - **Safety stops.** Recording is cancelled after 20 s with no speech and stops at 5 minutes. A blocked microphone is detected and you get exact steps to fix the OS permission.
-- **Clean output.**
-  - Filler words ("um", "uh") are removed.
-  - Model artefacts such as `[BLANK_AUDIO]`, `(music)` and ALL-CAPS output are fixed.
-  - Phantom phrases that models invent from silence ("Thanks for watching!") are dropped.
+- **Clean sentences from messy speech.** Rambling, mumbling and changing your mind are tidied into a clean written request. This is done with rules only: no AI or language model is involved, and it adds no measurable time. For example:
+
+  | You say | You get |
+  |---|---|
+  | "Uh, can you, can you check why the, um, the build is failing on, uh, on CI?" | "Can you check why the build is failing on CI?" |
+  | "Okay um basically I need you to, uh, write a function that, that takes a list of users and sorts them by age, I mean by name." | "I need you to write a function that takes a list of users and sorts them by name." |
+  | "Change the TTL to 5 minutes, sorry, 10 minutes." | "Change the TTL to 10 minutes." |
+  | "Add a dark mode toggle to the header. Scratch that. Put it in the settings page, you know what I mean." | "Put it in the settings page." |
+
+  What it handles:
+  - Filler sounds (um, uh, hmm) and stutters ("w- we").
+  - Repeated words and phrases ("the the", "go to the go to the").
+  - False starts, including mumbled ones ("I wanna, I want you to…").
+  - Filler phrases ("you know", "like", "I mean", "basically", "kind of" used as filler) and rambling openers and closers ("So, okay…", "…and stuff, you know").
+  - Thinking aloud ("let me think", "hold on").
+  - Self-corrections ("red, sorry, blue", "no wait", "I mean", "or rather", "scratch that", "never mind").
+  - Capitalisation and final punctuation.
+
+  It is careful with real language: "I know that that is wrong", "I like the design", "tell me everything you know", "wait for the build" and "I'm sorry the build failed" are left alone.
+
+  Choose **full** (default), **light** (only um/uh, stutters and repeats) or **off** (verbatim) in `/voice-settings`.
+- **Model artefacts removed.** `[BLANK_AUDIO]`, `(music)` and ALL-CAPS output are fixed, and phrases models invent from silence ("Thanks for watching!") are dropped.
 - **Vocabulary fixes.** Map what the model hears to what you mean, e.g. "use off" → `useAuth`, "open code" → `OpenCode`. Matching ignores case, spaces and hyphens.
 - **Optional spoken commands** (off by default): "new line", "new paragraph", and ending with "send it" / "submit".
 - **Optional auto-send** after dictations of at least N words.
@@ -122,7 +140,7 @@ Most settings can be changed from `/voice-settings`. You can also set defaults a
         "livePreview": true,
         "sounds": true,
         "soundVolume": 0.4,
-        "removeFillers": true,
+        "cleanup": "full",               // full | light | off: tidy fillers, repeats, false starts, corrections
         "voiceCommands": false,
         "replacements": { "open code": "OpenCode", "use off": "useAuth" },
         "threads": 4,
@@ -151,6 +169,7 @@ Run `/voice-doctor` first. It checks the engine, the model and the microphone, a
 - **Wrong microphone:** pick one with `/voice-mic`.
 - **The shortcut doesn't fire:** some terminals swallow F-keys. Use <kbd>ctrl+x</kbd> <kbd>v</kbd>, `/voice`, or set your own `keybind`.
 - **Words like product names come out wrong:** add them with `/voice-vocab`.
+- **The cleanup removed something you meant to say:** switch `/voice-settings` → "Clean up my speech" to *light* or *off*. Because the text lands in the prompt before sending, you can always fix it first.
 - **It stops while I'm still thinking:** raise the pause length in `/voice-settings`, or turn auto-stop off.
 - **Hold-to-talk:** terminals don't report key releases to OpenCode plugins, so dictation is press-to-start with auto-stop (or press again to stop).
 
