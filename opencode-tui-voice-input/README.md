@@ -157,7 +157,7 @@ Most settings can be changed from `/voice-settings`. You can also set defaults a
 {
   "plugins": [
     {
-      "package": "/path/to/opencode-tui-voice-input",
+      "package": "@anup2k13/opencode-tui-voice-input@latest",
       "options": {
         "keybind": "<leader>v,f4",       // main shortcut
         "handsFreeKeybind": "f5",        // optional

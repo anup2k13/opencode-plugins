@@ -45,7 +45,7 @@ The provider percentage can include other apps. OpenCode statistics cannot separ
 
 | Provider | How it's read | Notes |
 |---|---|---|
-| **Antigravity CLI** | Runs `agy usage --json` on the OpenCode server using the existing CLI login | Enable [antigravity-login](../antigravity-login). The CLI reports quotas by model group. New ACP turns supply token counts for estimating Gemini and Claude API value when a matching public price exists. Previous unmetered turns cannot be recovered. |
+| **Antigravity CLI** | Runs `agy usage --json` on the OpenCode server using the existing CLI login | Enable [antigravity-login](https://github.com/anup2k13/opencode-plugins/tree/main/antigravity-login). The CLI reports quotas by model group. New ACP turns supply token counts for estimating Gemini and Claude API value when a matching public price exists. Previous unmetered turns cannot be recovered. |
 | **Claude Agent** (Claude Pro/Max via Claude Code) | Claude Code's own login (macOS Keychain, or `~/.claude/.credentials.json`), sent to `api.anthropic.com/api/oauth/usage` | The token is only read. It is never refreshed, so Claude Code's session is never disturbed. |
 | **Anthropic** with an OAuth (Claude subscription) login | Same endpoint, with the token OpenCode stores | |
 | **OpenAI** with a Codex login ("Codex browser" or "Codex device code") | `chatgpt.com/backend-api/wham/usage`, with the token OpenCode stores and refreshes | |
@@ -125,7 +125,7 @@ Turn this off with `"codexRenew": false`.
 {
   "plugins": [
     {
-      "package": "/path/to/opencode-usage-limits",
+      "package": "@anup2k13/opencode-usage-limits@latest",
       "options": {
         // If agy isn't on PATH or in ~/.local/bin, use the same path as antigravity-login
         "antigravityBinary": "/absolute/path/to/agy",
