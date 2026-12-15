@@ -1,6 +1,6 @@
 {
   "name": "@anup2k13/opencode-plugins",
-  "version": "0.2.0",
+  "version": "0.1.1",
   "description": "Pick and install anup2k13's OpenCode plugins (Antigravity login, voice input, usage limits, Copilot Fusion) with one command.",
   "type": "module",
   "license": "MIT",
