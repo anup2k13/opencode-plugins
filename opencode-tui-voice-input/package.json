@@ -1,0 +1,56 @@
+{
+  "name": "opencode-tui-voice-input",
+  "version": "0.1.0",
+  "description": "Private, offline voice input for the OpenCode TUI. Press a shortcut, speak, and the transcript lands in your prompt. Runs a local speech model on macOS and Windows; audio never leaves your machine.",
+  "type": "module",
+  "license": "MIT",
+  "author": "anup2k13",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anup2k13/opencode-plugins.git",
+    "directory": "opencode-tui-voice-input"
+  },
+  "homepage": "https://github.com/anup2k13/opencode-plugins/tree/main/opencode-tui-voice-input#readme",
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "voice",
+    "speech-to-text",
+    "dictation",
+    "offline",
+    "whisper",
+    "parakeet",
+    "sherpa-onnx"
+  ],
+  "exports": {
+    "./tui": "./src/tui.tsx"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "engines": {
+    "opencode": ">=2.5.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "e2e": "bun scripts/e2e.ts",
+    "mic-check": "bun scripts/mic-check.ts"
+  },
+  "peerDependencies": {
+    "@opencode/plugin": ">=2.5.0",
+    "@opentui/core": ">=0.8.0",
+    "@opentui/solid": ">=0.8.0",
+    "solid-js": ">=1.9.0"
+  },
+  "devDependencies": {
+    "@opencode/plugin": "2.5.1",
+    "@opencode/theme": "2.5.1",
+    "@opentui/core": "0.9.17",
+    "@opentui/solid": "0.9.17",
+    "@types/bun": "latest",
+    "solid-js": "1.9.9",
+    "typescript": "5.9.3"
+  }
+}
