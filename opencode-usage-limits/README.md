@@ -23,7 +23,7 @@ Bars turn yellow at 75% and red at 90%, or when a limit is reached.
 | **Claude Agent** (Claude Pro/Max via Claude Code) | Claude Code's own login (macOS Keychain, or `~/.claude/.credentials.json`), sent to `api.anthropic.com/api/oauth/usage` | The token is only read. It is never refreshed, so Claude Code's session is never disturbed. |
 | **Anthropic** with an OAuth (Claude subscription) login | Same endpoint, with the token OpenCode stores | |
 | **OpenAI** with a Codex login ("Codex browser" or "Codex device code") | `chatgpt.com/backend-api/wham/usage`, with the token OpenCode stores and refreshes | |
-| **OpenAI** with "Sign in with ChatGPT" | The **Codex app/CLI login** on this computer (`~/.codex/auth.json`, or the macOS Keychain), sent to the same endpoint | OpenAI has no usage endpoint for "Sign in with ChatGPT" tokens ([openai/codex#54219](https://github.com/openai/codex/issues/54219)), so the plugin reads the login Codex saved instead. It is only read, never renewed or changed. OpenCode keeps using your Sign in with ChatGPT login for models. The sidebar shows "via Codex app login". Without a Codex login, it explains how to add one (`codex login`). |
+| **OpenAI** with "Sign in with ChatGPT" | The **Codex app/CLI login** on this computer (`~/.codex/auth.json`, or the macOS Keychain), sent to the same endpoint | OpenAI has no usage endpoint for "Sign in with ChatGPT" tokens ([openai/codex#54219](https://github.com/openai/codex/issues/54219)), so the plugin uses the login Codex saved instead and [keeps it renewed](#codex-login-renewal). OpenCode keeps using your Sign in with ChatGPT login for models. The sidebar shows "via Codex app login". Without a Codex login, it explains how to add one (`codex login`). |
 | **OpenCode Go** | OpenCode's own usage API (`rolling` is the 5-hour limit) | Listed when your OpenCode account is connected. |
 | API keys (OpenRouter, Anthropic/OpenAI keys, …) and other providers | Not applicable | Listed so you can see they're connected. Expanding one explains that API keys are billed per request and have no 5-hour or weekly limits. |
 
@@ -49,17 +49,42 @@ The sidebar appears inside a session when the terminal is wide enough. If you hi
 
 - **Click** a provider in the sidebar to expand or collapse it.
 - **`/limits`** (or <kbd>ctrl+p</kbd> → "Usage limits") opens a picker to expand or collapse a provider from the keyboard.
-- **`/limits-refresh`** re-checks the open providers now.
+- **`/limits-refresh`** re-checks the expanded providers now.
 - **Usage limits: collapse all** is in the command palette.
 
-Nothing is fetched for a collapsed provider. An open provider is checked when you expand it (reusing numbers under a minute old), then every 5 minutes while it stays open. Countdowns tick every 30 seconds. Expanded/collapsed state is kept in memory only, so every provider is collapsed again the next time OpenCode opens.
+Every connected provider is checked when OpenCode starts and then **every 5 minutes**, expanded or not, so expanding one shows current numbers right away. Countdowns tick every 30 seconds.
+
+- **Several windows share requests.** The server reuses answers under a minute old, so several OpenCode windows still cost about one request per provider.
+- **"Slow down" answers are respected.** If a provider answers that way (HTTP 429), the plugin waits as long as it asks, at least 30 seconds and doubling up to 5 minutes. The last numbers stay on screen meanwhile.
+- **Blips don't wipe the numbers.** A network error also keeps the last numbers, for up to 15 minutes. "Updated … ago" shows how old they are.
+
+Expanded/collapsed state is kept in memory only, so every provider is collapsed again the next time OpenCode opens.
+
+## Codex login renewal
+
+Codex logins last about 10 days, and Codex renews its login itself when you use it. If you don't use Codex, the plugin renews the login for it, the same way Codex would (see `codex-rs/login/src/auth/manager.rs`):
+
+- **When:** 8 days after the last renewal, when the token is within 5 minutes of expiring, or once if ChatGPT rejects it.
+- **How:** the same request to `auth.openai.com/oauth/token`, with the OAuth client that issued the login.
+- **Safe alongside Codex:**
+  - No lock is held during the network request.
+  - Before writing, the plugin takes Codex's own file locks (`auth.lock`, then `auth.json.lock`) and re-reads `auth.json`.
+  - It writes only if the login is still the one it started from. If Codex renewed it meanwhile, Codex's newer login wins.
+- **Same file format:** a private (0600) temp file is renamed over `auth.json`, pretty-printed like Codex writes it, and every other field is kept.
+- **Only `auth.json` logins are renewed.** Logins Codex keeps in the macOS Keychain are only read.
+- **A login that's truly ended** (refresh token expired or revoked) is reported with a hint to run `codex login`.
+
+Turn this off with `"codexRenew": false`.
 
 ## Privacy
 
 - Tokens stay in the server part. The TUI only receives percentages, reset times, the plan name and status messages.
-- Each token is sent only to the company that issued it: Claude tokens to `api.anthropic.com`, ChatGPT and Codex tokens to `chatgpt.com`.
-- Claude Code's and Codex's logins are only read. The plugin never renews or rewrites them.
-- Nothing is written to disk. Results are cached in memory for one minute (15 seconds for errors).
+- Each token is sent only to the company that issued it:
+  - Claude tokens go to `api.anthropic.com`.
+  - ChatGPT and Codex tokens go to `chatgpt.com`.
+  - Codex renewals go to `auth.openai.com`.
+- Claude Code's login is only read. It is never renewed or rewritten.
+- The only file the plugin ever writes is Codex's `auth.json`, when renewing it as described above. Results are cached in memory only.
 
 ## Options
 
@@ -72,8 +97,10 @@ Nothing is fetched for a collapsed provider. An open provider is checked when yo
         // Where Claude Code keeps its login, if not the default
         // (macOS Keychain, then $CLAUDE_CONFIG_DIR/.credentials.json or ~/.claude/.credentials.json)
         "claudeCredentialsFile": "/custom/path/.credentials.json",
-        // Read the Codex app's login for ChatGPT limits (default true)
+        // Use the Codex app's login for ChatGPT limits (default true)
         "codexApp": true,
+        // Keep that login renewed so it never expires (default true)
+        "codexRenew": true,
         // Codex's folder, if not $CODEX_HOME or ~/.codex
         "codexHome": "/custom/.codex"
       }
@@ -87,7 +114,8 @@ Nothing is fetched for a collapsed provider. An open provider is checked when yo
 - **"The plugin's server part isn't running"**: the plugin is in `cli.json` only. Move it to `plugins` in `opencode.json`.
 - **Claude: "Couldn't find Claude Code's login"**: run `claude auth login` in a terminal.
 - **Claude: "The Claude login has expired"**: use a Claude Agent model once, or run any `claude` command. Claude Code renews its own token.
-- **OpenAI: "The Codex app's login has expired"**: Codex renews its login when you use it. Open Codex once, or run `codex login`.
+- **OpenAI: "The Codex app's sign-in has ended"**: the login can't be renewed any more (for example, you signed out of Codex or changed your password). Run `codex login`.
+- **OpenAI: "The Codex app's login has expired"**: only happens with `"codexRenew": false` or a Keychain-stored login. Use Codex once, or run `codex login`.
 - **OpenAI: no Codex login found on Windows**: Codex keeps its login in an encrypted store there. Set `cli_auth_credentials_store = "file"` in `~/.codex/config.toml` and run `codex login` again.
 
 ## Development

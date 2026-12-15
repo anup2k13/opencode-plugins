@@ -2,7 +2,7 @@ import { execFile } from "node:child_process"
 import { readFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { clampPercent, isFiniteNumber, isRecord, parseTime, report, type UsageReport, type UsageWindow } from "../types.ts"
+import { clampPercent, isFiniteNumber, isRecord, parseTime, RateLimited, report, retryAfterMs, type UsageReport, type UsageWindow } from "../types.ts"
 
 /** The endpoint Claude Code's own /usage screen reads. Undocumented, so parsing is defensive. */
 export const CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
@@ -99,7 +99,7 @@ export async function fetchClaudeUsage(token: ClaudeToken, options: { signal?: A
     },
   })
   if (response.status === 401 || response.status === 403) return report("error", `Claude rejected the login. ${relogin}`, { plan: token.plan })
-  if (response.status === 429) return report("error", "Claude is rate limiting usage checks. Try again in a minute.", { plan: token.plan })
+  if (response.status === 429) throw new RateLimited(retryAfterMs(response), "Claude is limiting how often usage can be checked")
   if (!response.ok) return report("error", `Claude's usage service answered HTTP ${response.status}.`, { plan: token.plan })
   const windows = parseClaudeUsage(await response.json().catch(() => undefined))
   if (windows.length === 0) return report("error", "Claude returned usage in a format this plugin doesn't recognise.", { plan: token.plan })

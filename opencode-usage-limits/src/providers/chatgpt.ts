@@ -1,4 +1,4 @@
-import { clampPercent, isFiniteNumber, isRecord, parseTime, report, type UsageReport, type UsageWindow } from "../types.ts"
+import { clampPercent, isFiniteNumber, isRecord, parseTime, RateLimited, report, retryAfterMs, type UsageReport, type UsageWindow } from "../types.ts"
 
 /** The endpoint ChatGPT's Codex usage page reads. Undocumented, so parsing is defensive. */
 export const CHATGPT_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage"
@@ -69,7 +69,7 @@ export function parseChatGptUsage(data: unknown, nowMs = Date.now()): { plan: st
 
 export const TOKEN_SHARING_MESSAGE =
   "You signed in with “Sign in with ChatGPT”, and OpenAI doesn't share plan usage with that login. " +
-  "To see limits here, install OpenAI's Codex app or CLI and sign in there (`codex login`); this plugin reads that login without changing it. " +
+  "To see limits here, install OpenAI's Codex app or CLI and sign in there (`codex login`); this plugin uses that login and keeps it renewed. " +
   "You can also check them in ChatGPT under Settings → Usage."
 
 export interface ChatGptResult {
@@ -92,7 +92,7 @@ export async function fetchChatGptUsage(credential: ChatGptCredential, options: 
     },
   })
   if (response.status === 401 || response.status === 403) return { rejected: true, report: report("error", `ChatGPT rejected the login. ${options.relogin}`) }
-  if (response.status === 429) return { rejected: false, report: report("error", "ChatGPT is rate limiting usage checks. Try again in a minute.") }
+  if (response.status === 429) throw new RateLimited(retryAfterMs(response), "ChatGPT is limiting how often usage can be checked")
   if (!response.ok) return { rejected: false, report: report("error", `ChatGPT's usage service answered HTTP ${response.status}.`) }
   const { plan, windows } = parseChatGptUsage(await response.json().catch(() => undefined))
   if (windows.length === 0) return { rejected: false, report: report("error", "ChatGPT returned usage in a format this plugin doesn't recognise.", { plan }) }

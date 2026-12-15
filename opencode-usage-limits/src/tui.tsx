@@ -23,12 +23,10 @@ interface Entry {
   failure?: string
 }
 
-/** How often the countdowns tick and open providers are re-checked. */
-const TICK_MS = 30_000
-/** An open provider is re-checked when its numbers are older than this. */
-const STALE_MS = 5 * 60_000
-/** Opening a provider reuses numbers this fresh. */
-const REOPEN_MS = 60_000
+/** Every connected provider is re-checked this often, expanded or not. */
+const POLL_MS = 5 * 60_000
+/** The "resets in …" countdowns tick this often. */
+const CLOCK_MS = 30_000
 
 function metered(integration: Integration): boolean {
   if (integration.id === "claude-agent" || integration.id === "opencode") return true
@@ -57,15 +55,18 @@ export default Plugin.define({
         .sort((a, b) => Number(b.metered) - Number(a.metered) || a.name.localeCompare(b.name)),
     )
     const syncProviders = () => context.data.location.integration.sync(location()).catch(() => {})
-    void syncProviders()
 
     const setEntry = (id: string, patch: Partial<Entry>) =>
       update((draft) => {
         draft.entries[id] = { ...(draft.entries[id] ?? { loading: false }), ...patch }
       })
 
+    // Per plugin generation (not in the store), so a reload mid-request can't leave a provider stuck.
+    const checking = new Set<string>()
+
     async function check(id: string, refresh = false) {
-      if (state.entries[id]?.loading) return
+      if (checking.has(id)) return
+      checking.add(id)
       setEntry(id, { loading: true })
       try {
         const report =
@@ -76,12 +77,18 @@ export default Plugin.define({
       } catch (error) {
         const text = error instanceof Error ? error.message : String(error)
         const missingServer = /rpc\.(unavailable|method_not_found)|not registered|unavailable/i.test(text)
+        // A one-off failure keeps the numbers already on screen; the next poll retries.
+        const keep = !missingServer && !!state.entries[id]?.report
         setEntry(id, {
           loading: false,
-          failure: missingServer
-            ? "The plugin's server part isn't running. Add the plugin to `plugins` in opencode.json (not cli.json)."
-            : `Couldn't check usage: ${text}`,
+          failure: keep
+            ? undefined
+            : missingServer
+              ? "The plugin's server part isn't running. Add the plugin to `plugins` in opencode.json (not cli.json)."
+              : `Couldn't check usage: ${text}`,
         })
+      } finally {
+        checking.delete(id)
       }
     }
 
@@ -89,18 +96,21 @@ export default Plugin.define({
       update((draft) => {
         draft.expanded[id] = open
       })
+      // Normally the numbers are already there from the background poll.
       const entry = state.entries[id]
-      if (open && (!entry?.report || Date.now() - entry.report.checkedAt > REOPEN_MS || entry.failure)) void check(id)
+      if (open && (!entry?.report || entry.failure)) void check(id)
     }
     const toggle = (id: string) => setExpanded(id, state.expanded[id] !== true)
 
-    const timer = setInterval(() => {
+    // Every connected provider is kept up to date in the background, expanded or not.
+    // The server answers repeat asks from its short cache and backs off if a provider objects.
+    const pollAll = () => {
       setNow(Date.now())
-      for (const provider of providers()) {
-        const entry = state.entries[provider.id]
-        if (state.expanded[provider.id] && entry?.report && Date.now() - entry.report.checkedAt > STALE_MS) void check(provider.id)
-      }
-    }, TICK_MS)
+      for (const provider of providers()) void check(provider.id)
+    }
+    void syncProviders().then(pollAll)
+    const timer = setInterval(pollAll, POLL_MS)
+    const clock = setInterval(() => setNow(Date.now()), CLOCK_MS)
 
     // -------------------------------------------------------------------
     // Sidebar
@@ -158,11 +168,6 @@ export default Plugin.define({
             <text fg={context.theme.text.base} selectable={false} wrapMode="none">
               {props.provider.name}
             </text>
-            <Show when={open() && entry()?.loading && report()}>
-              <text fg={context.theme.text.faint} selectable={false}>
-                {" ⟳"}
-              </text>
-            </Show>
           </box>
           <Show when={open()}>
             <box flexDirection="column" paddingLeft={2}>
@@ -281,6 +286,7 @@ export default Plugin.define({
 
     return () => {
       clearInterval(timer)
+      clearInterval(clock)
       removeSlot()
     }
   },

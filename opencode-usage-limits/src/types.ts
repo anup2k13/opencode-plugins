@@ -40,6 +40,28 @@ export function report(status: ReportStatus, message: string, extra: Partial<Pic
   return { status, message, plan: extra.plan ?? null, via: extra.via ?? null, windows: extra.windows ?? [], checkedAt: Date.now() }
 }
 
+/** The provider asked us to slow down (HTTP 429). */
+export class RateLimited extends Error {
+  constructor(
+    readonly retryAfterMs: number,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+/** Reads Retry-After (seconds or an HTTP date); defaults to a minute. */
+export function retryAfterMs(response: Response, now = Date.now()): number {
+  const value = response.headers.get("retry-after")
+  if (value) {
+    const seconds = Number(value)
+    if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000
+    const date = Date.parse(value)
+    if (!Number.isNaN(date)) return Math.max(0, date - now)
+  }
+  return 60_000
+}
+
 export function clampPercent(value: number): number {
   return Math.max(0, Math.min(100, value))
 }

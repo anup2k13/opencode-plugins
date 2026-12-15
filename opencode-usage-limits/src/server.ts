@@ -1,21 +1,18 @@
 import { Plugin } from "@opencode/plugin"
 import { fetchChatGptUsage, isTokenSharing, TOKEN_SHARING_MESSAGE, type ChatGptCredential } from "./providers/chatgpt.ts"
 import { fetchClaudeUsage, readClaudeCodeToken, type ClaudeToken } from "./providers/claude.ts"
-import { readCodexLogin, type CodexLogin } from "./providers/codex-app.ts"
+import { CodexLoginRevoked, readCodexLogin, refreshReason, renewCodexLogin, type CodexLogin, type RefreshReason } from "./providers/codex-app.ts"
+import { createLoader } from "./loader.ts"
 import { UsageLimits } from "./rpc.ts"
 import { report, type UsageReport } from "./types.ts"
 
-const OK_CACHE_MS = 60_000
-const ERROR_CACHE_MS = 15_000
-/** A manual refresh still reuses a result this fresh, so the providers aren't hammered. */
-const MIN_REFRESH_MS = 10_000
 const REQUEST_TIMEOUT_MS = 15_000
 
 export const API_KEY_MESSAGE = "Connected with an API key. API keys are billed per request and have no 5-hour or weekly limits."
 export const NO_LIMITS_MESSAGE = "This provider doesn't report 5-hour or weekly limits."
 export const CODEX_VIA = "Codex app login"
 export const CODEX_HINT =
-  "To see ChatGPT limits here, sign in to OpenAI's Codex app or CLI (`codex login`); this plugin reads that login without changing it."
+  "To see ChatGPT limits here, sign in to OpenAI's Codex app or CLI (`codex login`); this plugin uses that login and keeps it renewed."
 
 type ConnectionLike = { readonly type: string; readonly id?: string; readonly name?: string; readonly method?: string }
 type CredentialLike =
@@ -58,8 +55,51 @@ export interface ReadOptions {
   /** Read the Codex app's login for ChatGPT limits when OpenCode's own login can't. Default on. */
   readonly codexApp?: boolean
   readonly codexHome?: string
+  /** Keep the Codex app's login renewed (as Codex itself does) so it never expires. Default on. */
+  readonly codexRenew?: boolean
   /** For tests. */
   readonly readCodex?: () => Promise<CodexLogin | undefined>
+  readonly renewCodex?: (login: CodexLogin, reason: RefreshReason) => Promise<CodexLogin>
+}
+
+const CODEX_RELOGIN = "Run `codex login` to sign the Codex app in again."
+
+/** Reads ChatGPT limits with the Codex app's login, renewing it first or after a rejection when needed. */
+async function readViaCodex(start: CodexLogin, options: ReadOptions): Promise<UsageReport> {
+  const renew = options.renewCodex ?? ((login: CodexLogin, reason: RefreshReason) => renewCodexLogin(login, reason, { home: options.codexHome, signal: options.signal }))
+  const canRenew = options.codexRenew !== false && start.store === "file" && !!start.refreshToken
+  const expired = (login: CodexLogin) => login.expiresAt !== null && login.expiresAt <= Date.now()
+  const renewFailed = (error: unknown) =>
+    error instanceof CodexLoginRevoked
+      ? report("error", `The Codex app's sign-in has ended (${error.message}). ${CODEX_RELOGIN}`, { via: CODEX_VIA })
+      : report("error", `Couldn't renew the Codex app's login: ${error instanceof Error ? error.message : String(error)}.`, { via: CODEX_VIA })
+
+  let login = start
+  let renewed = false
+  const reason = canRenew ? refreshReason(login) : undefined
+  if (reason) {
+    try {
+      login = await renew(login, reason)
+      renewed = true
+    } catch (error) {
+      // A scheduled renewal can fail while the token still works; only give up when it can't be used.
+      if (expired(login) || error instanceof CodexLoginRevoked) return renewFailed(error)
+    }
+  }
+  if (expired(login)) {
+    return report("error", `The Codex app's login has expired. Use Codex once so it renews itself, or run \`codex login\`.`, { via: CODEX_VIA })
+  }
+  const ask = (current: CodexLogin) =>
+    fetchChatGptUsage({ access: current.access, metadata: current.accountID ? { accountId: current.accountID } : undefined }, { signal: options.signal, relogin: CODEX_RELOGIN })
+  let result = await ask(login)
+  if (result.rejected && canRenew && !renewed) {
+    try {
+      result = await ask(await renew(login, "unauthorized_recovery"))
+    } catch (error) {
+      return renewFailed(error)
+    }
+  }
+  return { ...result.report, via: CODEX_VIA }
 }
 
 async function readChatGpt(source: Extract<Source, { kind: "chatgpt" }>, options: ReadOptions): Promise<UsageReport> {
@@ -72,14 +112,7 @@ async function readChatGpt(source: Extract<Source, { kind: "chatgpt" }>, options
   }
   if (options.codexApp !== false) {
     const codex = await (options.readCodex ?? (() => readCodexLogin({ home: options.codexHome })))()
-    if (codex) {
-      const relogin = "Run `codex login` to sign the Codex app in again."
-      if (codex.expiresAt !== null && codex.expiresAt <= Date.now()) {
-        return report("error", `The Codex app's login has expired. Use Codex once so it renews itself, or run \`codex login\`.`, { via: CODEX_VIA })
-      }
-      const { report: viaCodex } = await fetchChatGptUsage({ access: codex.access, metadata: codex.accountID ? { accountId: codex.accountID } : undefined }, { signal: options.signal, relogin })
-      return { ...viaCodex, via: CODEX_VIA }
-    }
+    if (codex) return readViaCodex(codex, options)
   }
   if (direct) return direct
   // No Codex login to read.
@@ -112,25 +145,20 @@ export default Plugin.define({
   id: "opencode-usage-limits",
   async setup(ctx) {
     const text = (value: unknown) => (typeof value === "string" && value ? value : undefined)
-    const claudeCredentialsFile = text(ctx.options.claudeCredentialsFile)
-    const codexHome = text(ctx.options.codexHome)
-    const codexApp = ctx.options.codexApp !== false
-    const cache = new Map<string, { report: UsageReport; key: string }>()
-    const inflight = new Map<string, Promise<UsageReport>>()
+    const read: ReadOptions = {
+      claudeCredentialsFile: text(ctx.options.claudeCredentialsFile),
+      codexHome: text(ctx.options.codexHome),
+      codexApp: ctx.options.codexApp !== false,
+      codexRenew: ctx.options.codexRenew !== false,
+    }
 
-    // Shared by every caller asking at the same moment, so it has its own timeout rather than a caller's signal.
-    const load = async (integrationID: string, refresh: boolean): Promise<UsageReport> => {
-      const connection = await ctx.integration.connection.active(integrationID)
-      // Never show one account's numbers after switching to another.
-      const key = connection ? `${connection.type}:${"id" in connection ? connection.id : connection.name}` : "none"
-      const cached = cache.get(integrationID)
-      if (cached && cached.key === key) {
-        const age = Date.now() - cached.report.checkedAt
-        const ttl = cached.report.status === "error" ? ERROR_CACHE_MS : OK_CACHE_MS
-        if (age < (refresh ? MIN_REFRESH_MS : ttl)) return cached.report
-      }
-      let result: UsageReport
-      try {
+    const load = createLoader({
+      identity: async (integrationID) => {
+        const connection = await ctx.integration.connection.active(integrationID)
+        return connection ? `${connection.type}:${"id" in connection ? connection.id : connection.name}` : "none"
+      },
+      check: async (integrationID) => {
+        const connection = await ctx.integration.connection.active(integrationID)
         // resolve() hands back a fresh OAuth token, renewing it the way OpenCode normally does.
         let credential: CredentialLike | undefined
         let problem: string | undefined
@@ -142,23 +170,16 @@ export default Plugin.define({
           }
         }
         const source = sourceFor(integrationID, connection, credential)
-        if (problem && source.kind !== "chatgpt") throw new Error(problem)
-        result = await readUsage(source, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), claudeCredentialsFile, codexApp, codexHome })
-      } catch (error) {
-        result = report("error", `Couldn't check usage: ${stripEnd(errorMessage(error))}.`)
-      }
-      cache.set(integrationID, { report: result, key })
-      return result
-    }
+        // A broken login is a real answer, not a hiccup: show it.
+        if (problem && source.kind !== "chatgpt") return report("error", `Couldn't check usage: ${stripEnd(problem)}.`)
+        return readUsage(source, { ...read, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      },
+    })
 
     await ctx.rpc.register(UsageLimits, {
       usage: async (input) => {
         const { integrationID, refresh } = input as { integrationID: string; refresh?: boolean }
-        const pending = inflight.get(integrationID)
-        if (pending) return pending
-        const next = load(integrationID, refresh === true).finally(() => inflight.delete(integrationID))
-        inflight.set(integrationID, next)
-        return next
+        return load(integrationID, refresh === true)
       },
     })
   },
