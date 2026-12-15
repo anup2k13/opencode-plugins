@@ -237,7 +237,6 @@ const FILLER_PHRASES: readonly string[][] = [
   ["so"],
   ["well"],
   ["yeah"],
-  ["yes"],
   ["anyway"],
   ["anyways"],
   ["now"],
@@ -266,6 +265,9 @@ const THINKING_ALOUD: readonly string[][] = [
   ["how", "should", "i", "put", "it"],
   ["how", "do", "i", "say", "this"],
 ]
+
+/** Words that carry nothing on their own; a sentence made only of these is dropped. */
+const FILLER_ONLY = new Set(["so", "yeah", "okay", "ok", "alright", "right", "well", "anyway", "anyways", "um", "uh", "hmm", "basically", "like", "and", "then", "now"])
 
 /** Dropped at the start of a sentence even without a following comma. */
 const OPENERS = new Set(["so", "okay", "ok", "alright", "basically", "anyway", "anyways", "um"])
@@ -435,6 +437,19 @@ function applyFillerPhrases(toks: Tok[]): boolean {
     const hedgeAfter = INTENSIFIERS.has(after) || /^\d/.test(after) || (after.length > 4 && after.endsWith("ly"))
     if (hedgeBefore && hedgeAfter) {
       remove(toks, i, i)
+      changed = true
+    }
+  }
+  // A sentence made only of filler words ("So yeah." / "Okay, right.") when there is real content elsewhere.
+  for (let i = 0; i < toks.length; i++) {
+    if (!sentenceStart(toks, i)) continue
+    const [, end] = sentenceBounds(toks, i)
+    if (end === toks.length - 1 && i === 0) break
+    let onlyFiller = true
+    for (let k = i; k <= end; k++) if (!FILLER_ONLY.has(toks[k]!.key)) onlyFiller = false
+    if (onlyFiller) {
+      remove(toks, i, end)
+      i--
       changed = true
     }
   }

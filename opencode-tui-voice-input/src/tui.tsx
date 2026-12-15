@@ -7,7 +7,8 @@ import { findFfmpeg, listFfmpegDevices } from "./audio/ffmpeg.ts"
 import { listNativeDevices, nativeAudioAvailable } from "./audio/native.ts"
 import { meter } from "./audio/pcm.ts"
 import type { InputDevice } from "./audio/recorder.ts"
-import { IDLE, VoiceController, type Status } from "./controller.ts"
+import { IDLE, VoiceController, type Polisher, type Status } from "./controller.ts"
+import { buildPrompt, formatAiChoice, isLocalEndpoint, parseAiChoice, type ModelRef } from "./polish.ts"
 import { errorMessage } from "./log.ts"
 import { platformKey } from "./platform.ts"
 import { resolveSettings, type Settings } from "./settings.ts"
@@ -119,7 +120,127 @@ export default Plugin.define({
       insert,
       submit: () => context.keymap.dispatch("prompt.submit"),
       shortcut,
+      polisher,
     })
+
+    // ---------------------------------------------------------------------
+    // Optional AI cleanup with a model configured in OpenCode
+    // ---------------------------------------------------------------------
+    type ModelInfo = NonNullable<ReturnType<Context["data"]["location"]["model"]["list"]>>[number]
+    type ProviderInfo = NonNullable<ReturnType<Context["data"]["location"]["provider"]["list"]>>[number]
+    const location = () => context.location ?? context.data.location.default()
+
+    async function loadModels(): Promise<{ models: ModelInfo[]; providers: Map<string, ProviderInfo> }> {
+      await Promise.all([context.data.location.model.sync(location()), context.data.location.provider.sync(location())]).catch(() => {})
+      const models = (context.data.location.model.list(location()) ?? []).filter(
+        (model) => model.enabled && (model.type === undefined || model.type === "chat") && (model.capabilities?.output ?? ["text"]).includes("text"),
+      )
+      const providers = new Map((context.data.location.provider.list(location()) ?? []).map((provider) => [provider.id as string, provider]))
+      return { models, providers }
+    }
+
+    function isLocalModel(model: Pick<ModelInfo, "providerID" | "settings">, providers: Map<string, ProviderInfo>): boolean {
+      const provider = providers.get(model.providerID)
+      return isLocalEndpoint(model.settings?.baseURL ?? (provider?.settings as Record<string, unknown> | undefined)?.baseURL, model.providerID)
+    }
+
+    function modelName(ref: ModelRef): string {
+      const found = (context.data.location.model.list(location()) ?? []).find((model) => model.providerID === ref.providerID && model.id === ref.id)
+      return found?.name ?? ref.id
+    }
+
+    /** What the AI step will use right now, or undefined when it is off / not chosen. */
+    function resolveAiModel(): ModelRef | undefined {
+      const choice = parseAiChoice(settings().aiModel)
+      if (!choice || choice === "off") return undefined
+      if (choice === "current") {
+        const current = context.ui.model.current()
+        return current ? { providerID: current.providerID, id: current.modelID } : undefined
+      }
+      return choice
+    }
+
+    function polisher(): Polisher | undefined {
+      const ref = resolveAiModel()
+      if (!ref) return undefined
+      return {
+        label: modelName(ref),
+        run: async (text, signal) => {
+          const s = settings()
+          const prompt = buildPrompt(text, { vocabulary: Object.values(s.replacements), instructions: s.aiInstructions })
+          const result = await context.client.experimental.generate.text({ prompt, model: { providerID: ref.providerID, id: ref.id } }, { signal })
+          return result.text
+        },
+      }
+    }
+
+    function describeAiChoice(choice = settings().aiModel): string {
+      const parsed = parseAiChoice(choice)
+      if (!parsed) return "not chosen"
+      if (parsed === "off") return "off (offline rules only)"
+      if (parsed === "current") return "same as the prompt's model"
+      return modelName(parsed)
+    }
+
+    /** Lets the user pick the AI cleanup model. Returns false when the picker was dismissed. */
+    async function chooseAiModel(opts: { firstRun?: boolean } = {}): Promise<boolean> {
+      const { models, providers } = await loadModels()
+      const current = context.ui.model.current()
+      const promptModel = current ? models.find((model) => model.providerID === current.providerID && model.id === current.modelID) : undefined
+      const FAST = /haiku|flash|mini|lite|fast|small|nano|turbo|instant|lightning|air\b/i
+      const suggested = models.filter((model) => FAST.test(model.name) || FAST.test(model.id)).slice(0, 12)
+      const describe = (model: ModelInfo) =>
+        isLocalModel(model, providers) ? "local · stays on this computer" : `cloud · text is sent to ${providers.get(model.providerID)?.name ?? model.providerID}`
+      const options = [
+        { title: "Off: offline cleanup only", value: "off", description: "Rules on this computer. Nothing is sent anywhere." },
+        {
+          title: `Same as the prompt's model${promptModel ? ` (now ${promptModel.name})` : ""}`,
+          value: "current",
+          description: "Follows whatever model you pick in OpenCode",
+        },
+        ...suggested.map((model) => ({
+          title: model.name,
+          value: formatAiChoice({ providerID: model.providerID, id: model.id }),
+          description: describe(model),
+          category: "Suggested: fast models",
+        })),
+        ...models.filter((model) => !suggested.includes(model)).map((model) => ({
+          title: model.name,
+          value: formatAiChoice({ providerID: model.providerID, id: model.id }),
+          description: describe(model),
+          footer: model.providerID,
+          category: providers.get(model.providerID)?.name ?? model.providerID,
+        })),
+      ]
+      const picked = await context.ui.dialog.select<string>({
+        title: opts.firstRun ? "Clean up dictation with AI? (change later with /voice-ai)" : "AI cleanup model for dictation",
+        placeholder: "Search models…",
+        current: settings().aiModel || "off",
+        options,
+      })
+      if (picked === undefined) return false
+      const parsed = parseAiChoice(picked)
+      if (parsed && parsed !== "off") {
+        const ref = parsed === "current" ? (current ? { providerID: current.providerID, id: current.modelID } : undefined) : parsed
+        const model = ref ? models.find((m) => m.providerID === ref.providerID && m.id === ref.id) : undefined
+        const local = model ? isLocalModel(model, providers) : false
+        if (!local) {
+          const ok = await context.ui.dialog.confirm({
+            title: "Send dictated text to an AI model?",
+            message:
+              (parsed === "current"
+                ? "Your transcript text will be sent to whichever model is selected in the prompt."
+                : `Your transcript text will be sent to ${model?.name ?? picked} (${providers.get(ref!.providerID)?.name ?? ref!.providerID}) to be rewritten.`) +
+              "\n\nYour audio never leaves this computer: speech is still recognised locally. Only the text goes out, the same text you would send when you press Enter. If the AI is slow or fails, the offline cleanup is used instead.",
+            label: { confirm: "Use it", cancel: "Back" },
+          })
+          if (!ok) return chooseAiModel(opts)
+        }
+      }
+      await save({ aiModel: picked })
+      context.ui.toast.show({ message: `AI cleanup: ${describeAiChoice(picked)}. Change it with /voice-ai.`, variant: "success", duration: 4000 })
+      return true
+    }
 
     // ---------------------------------------------------------------------
     // Dialogs
@@ -339,6 +460,7 @@ export default Plugin.define({
             { title: `Model: ${model.name}`, value: "model", category: "Recognition", description: model.languages },
             { title: `Language: ${s.language}`, value: "language", category: "Recognition" },
             { title: `Vocabulary fixes: ${Object.keys(s.replacements).length}`, value: "vocab", category: "Recognition" },
+            { title: `AI cleanup: ${describeAiChoice(s.aiModel)}`, value: "ai", category: "Recognition", description: "rewrite dictations with an OpenCode model" },
             {
               title: `Clean up my speech: ${s.cleanup}`,
               value: "cleanup",
@@ -369,6 +491,9 @@ export default Plugin.define({
             break
           case "mic":
             await chooseMicrophone()
+            break
+          case "ai":
+            await chooseAiModel()
             break
           case "cleanup": {
             const value = await context.ui.dialog.select<Settings["cleanup"]>({
@@ -438,7 +563,17 @@ export default Plugin.define({
           palette: true,
           suggested: true,
           slash: { name: "voice", aliases: ["dictate", "mic"] },
-          run: run(() => controller.toggle(settings().autoStop ? "handsfree" : "toggle")),
+          run: run(async () => {
+            // First use: ask once which model (if any) should tidy dictations.
+            if (controller.phase === "idle" && settings().aiModel === "") {
+              const chose = await chooseAiModel({ firstRun: true })
+              if (!chose) {
+                await save({ aiModel: "off" })
+                context.ui.toast.show({ message: "AI cleanup is off. Turn it on any time with /voice-ai.", variant: "info", duration: 4000 })
+              }
+            }
+            await controller.toggle(settings().autoStop ? "handsfree" : "toggle")
+          }),
         },
       ],
     }))
@@ -464,7 +599,16 @@ export default Plugin.define({
           run: run(() => controller.toggle("toggle", true)),
         },
         { id: "voice.settings", title: "Voice input: settings", group: "Voice", palette: true, slash: { name: "voice-settings" }, run: run(openSettings) },
-        { id: "voice.model", title: "Voice input: choose model", group: "Voice", palette: true, slash: { name: "voice-model" }, run: run(chooseModel) },
+        { id: "voice.model", title: "Voice input: choose speech model", group: "Voice", palette: true, slash: { name: "voice-model" }, run: run(chooseModel) },
+        {
+          id: "voice.ai",
+          title: "Voice input: AI cleanup model",
+          description: "Pick an OpenCode model to rewrite dictations into clean sentences, or turn it off",
+          group: "Voice",
+          palette: true,
+          slash: { name: "voice-ai" },
+          run: run(() => chooseAiModel()),
+        },
         { id: "voice.microphone", title: "Voice input: choose microphone", group: "Voice", palette: true, slash: { name: "voice-mic" }, run: run(chooseMicrophone) },
         { id: "voice.language", title: "Voice input: language", group: "Voice", palette: true, slash: { name: "voice-language" }, run: run(chooseLanguage) },
         { id: "voice.vocabulary", title: "Voice input: vocabulary fixes", group: "Voice", palette: true, slash: { name: "voice-vocab" }, run: run(editVocabulary) },
@@ -547,11 +691,13 @@ export default Plugin.define({
               </text>
             </Show>
             <Show when={s().phase === "transcribing"}>
-              <text fg={t.text.feedback.warning.base}>◐ transcribing locally… </text>
+              <text fg={t.text.feedback.warning.base}>{s().polishing ? `✦ tidying with ${s().polishing}… ` : "◐ transcribing locally… "}</text>
               <Show when={s().preview}>
                 <text fg={t.text.muted}>{`“${tail(s().preview, 48)}” `}</text>
               </Show>
-              <text fg={t.text.faint}>{s().submitAfter ? "will send when ready · esc cancel" : "enter send when ready · esc cancel"}</text>
+              <text fg={t.text.faint}>
+                {`${s().submitAfter ? "will send when ready" : "enter send when ready"} · esc ${s().polishing ? "skip AI" : "cancel"}`}
+              </text>
             </Show>
           </box>
         </Show>

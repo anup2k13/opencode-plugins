@@ -115,6 +115,8 @@ describe("speech-model output without commas (real Parakeet transcripts)", () =>
     ["Write a function that that takes a list of users and um sorts them by age, I mean by name.", "Write a function that takes a list of users and sorts them by name."],
     ["Hum let me think? Uh yeah, so can you add some error handling to the API calls and stuff?", "Can you add some error handling to the API calls?"],
     ["Okay, hold on. Add retries to the fetch call.", "Add retries to the fetch call."],
+    ["So yeah. I want you to add a dark mode toggle to the settings page.", "I want you to add a dark mode toggle to the settings page."],
+    ["Add caching. Okay, right. Then run the tests.", "Add caching. Then run the tests."],
   ])("%s", (input, expected) => expect(full(input)).toBe(expected))
 
   test.each([
@@ -130,6 +132,7 @@ describe("speech-model output without commas (real Parakeet transcripts)", () =>
     "Let me see the logs from yesterday.",
     "Sleep for one second, then retry.",
     "The fan hums when the build runs.",
+    "Yes. Go ahead and apply the migration.",
   ])("unchanged: %s", (input) => expect(full(input)).toBe(input))
 })
 

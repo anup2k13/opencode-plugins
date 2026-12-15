@@ -11,7 +11,9 @@ import { Installer, type InstallPlan } from "./install.ts"
 import { errorMessage, Log } from "./log.ts"
 import { microphonePermissionHint, platformKey } from "./platform.ts"
 import type { Settings } from "./settings.ts"
-import { cleanTranscript, joinPieces, wordCount } from "./text.ts"
+import { tidySpeech } from "./disfluency.ts"
+import { acceptPolished, PolishRejected } from "./polish.ts"
+import { applyReplacements, cleanTranscript, joinPieces, wordCount } from "./text.ts"
 import { run as runRecognizer, transcribe, TranscribeError, warmModel } from "./transcribe.ts"
 
 export type Phase = "idle" | "installing" | "starting" | "recording" | "transcribing"
@@ -27,6 +29,15 @@ export interface Status {
   readonly submitAfter: boolean
   readonly progress?: Progress
   readonly backend?: Recorder["backend"]
+  /** Name of the model doing the AI cleanup, while it runs. */
+  readonly polishing?: string
+}
+
+/** The AI cleanup step, if the user turned it on. */
+export interface Polisher {
+  /** Shown in the status line, e.g. "Haiku 5.5". */
+  readonly label: string
+  run(text: string, signal: AbortSignal): Promise<string>
 }
 
 export const IDLE: Status = {
@@ -50,6 +61,8 @@ export interface ControllerHost {
   insert(text: string): boolean
   submit(): void
   shortcut(): string
+  /** Returns the AI cleanup step when one is configured. */
+  polisher?(): Polisher | undefined
 }
 
 export interface HistoryEntry {
@@ -122,6 +135,8 @@ interface Session {
   aborted: boolean
   abort: AbortController
   lastStatusAt: number
+  polishAbort?: AbortController
+  polishSkipped?: boolean
 }
 
 const MIN_SEGMENT_SEC = 4
@@ -217,6 +232,12 @@ export class VoiceController {
     const session = this.session
     if (this.status.phase === "installing") {
       this.installAbort?.abort()
+      return true
+    }
+    // Esc during AI cleanup skips only that step; the rules-cleaned text is still inserted.
+    if (session?.polishAbort) {
+      session.polishSkipped = true
+      session.polishAbort.abort()
       return true
     }
     if (!session) return false
@@ -610,7 +631,8 @@ export class VoiceController {
     try {
       const raw = await this.finalTranscript(session)
       if (session.aborted) return
-      const cleaned = cleanTranscript(raw.text, { ...this.cleanOptions(session.settings), speechSeconds: raw.speechSeconds })
+      const cleaned = await this.cleanFinal(session, raw.text, raw.speechSeconds)
+      if (session.aborted) return
       this.log.info("transcribed", {
         model: session.model.id,
         audioSec: Math.round(session.buffer.length / SAMPLE_RATE),
@@ -648,6 +670,59 @@ export class VoiceController {
       await this.host.alert("Transcription failed", `${errorMessage(error)}${detail}\n\nLog: ${this.log.path}`)
     } finally {
       this.finish(session)
+    }
+  }
+
+  /**
+   * Rules-only cleanup, or (when the user picked a model) AI cleanup followed by
+   * the rules as a final pass. Any AI problem falls back to the rules-only text.
+   */
+  private async cleanFinal(session: Session, raw: string, speechSeconds: number): Promise<{ text: string; submit: boolean }> {
+    const settings = session.settings
+    const options = { ...this.cleanOptions(settings), speechSeconds }
+    const rulesOnly = () => cleanTranscript(raw, options)
+    const polisher = this.host.polisher?.()
+    // Very short dictations ("yes", "run the tests") don't need an AI round trip.
+    if (!polisher || wordCount(raw) < 4) return rulesOnly()
+    // Voice commands, vocabulary and junk filtering first; the AI sees the user's corrections and fillers.
+    const prepared = cleanTranscript(raw, { ...options, cleanup: "off" })
+    if (!prepared.text) return prepared
+
+    const abort = new AbortController()
+    const onCancel = () => abort.abort()
+    session.abort.signal.addEventListener("abort", onCancel, { once: true })
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      abort.abort()
+    }, settings.aiTimeoutMs)
+    session.polishAbort = abort
+    this.setStatus({ polishing: polisher.label })
+    const started = Date.now()
+    try {
+      const output = await polisher.run(prepared.text, abort.signal)
+      if (abort.signal.aborted) throw new Error("aborted")
+      const accepted = acceptPolished(prepared.text, output)
+      const text = applyReplacements(tidySpeech(accepted, settings.cleanup), settings.replacements)
+      this.log.info("ai cleanup", { model: polisher.label, ms: Date.now() - started })
+      return { text, submit: prepared.submit }
+    } catch (error) {
+      if (session.aborted) return { text: "", submit: false }
+      const reason = session.polishSkipped
+        ? "Skipped AI cleanup."
+        : timedOut
+          ? `AI cleanup took longer than ${Math.round(settings.aiTimeoutMs / 1000)}s.`
+          : error instanceof PolishRejected
+            ? `${error.message}.`
+            : `AI cleanup failed: ${errorMessage(error)}`
+      this.log.warn("ai cleanup fallback", { model: polisher.label, reason: session.polishSkipped ? "skipped" : timedOut ? "timeout" : errorMessage(error) })
+      this.host.toast(`${reason} Used the offline cleanup instead.`, session.polishSkipped ? "info" : "warning", undefined, 4000)
+      return rulesOnly()
+    } finally {
+      clearTimeout(timer)
+      session.abort.signal.removeEventListener("abort", onCancel)
+      session.polishAbort = undefined
+      if (this.session === session) this.setStatus({ polishing: undefined })
     }
   }
 

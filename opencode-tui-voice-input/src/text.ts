@@ -106,13 +106,17 @@ export function cleanTranscript(raw: string, options: CleanOptions): Cleaned {
   }
 
   text = tidySpeech(text, options.cleanup)
+  text = applyReplacements(text, options.replacements)
+  return { text: text.trim(), submit }
+}
 
-  for (const [phrase, replacement] of Object.entries(options.replacements)) {
+/** Applies the user's vocabulary fixes ("use off" → "useAuth"). */
+export function applyReplacements(text: string, replacements: Readonly<Record<string, string>>): string {
+  for (const [phrase, replacement] of Object.entries(replacements)) {
     const matcher = phraseRegExp(phrase)
     if (matcher) text = text.replace(matcher, () => replacement)
   }
-
-  return { text: text.trim(), submit }
+  return text
 }
 
 /** Joins transcript pieces, avoiding doubled spaces or a space before punctuation. */

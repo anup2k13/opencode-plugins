@@ -5,7 +5,7 @@ import path from "node:path"
 import { findModel } from "../src/catalog.ts"
 import { SAMPLE_RATE } from "../src/audio/pcm.ts"
 import type { Recorder, RecorderHandlers } from "../src/audio/recorder.ts"
-import { VoiceController, type ControllerHost, type Status } from "../src/controller.ts"
+import { VoiceController, type ControllerHost, type Polisher, type Status } from "../src/controller.ts"
 import { defaultSettings, type Settings } from "../src/settings.ts"
 import type { transcribe } from "../src/transcribe.ts"
 
@@ -59,7 +59,7 @@ async function until(check: () => boolean, ms = 2000) {
   }
 }
 
-function setup(overrides: Partial<Settings> = {}, transcriber?: typeof transcribe) {
+function setup(overrides: Partial<Settings> = {}, transcriber?: typeof transcribe, polisher?: Polisher) {
   const settings: Settings = {
     ...defaultSettings(),
     model: "moonshine-tiny-en",
@@ -71,11 +71,12 @@ function setup(overrides: Partial<Settings> = {}, transcriber?: typeof transcrib
     ...overrides,
   }
   const recorder = new FakeRecorder()
-  const events = { inserted: [] as string[], submits: 0, toasts: [] as string[], phases: [] as Status["phase"][] }
+  const events = { inserted: [] as string[], submits: 0, toasts: [] as string[], phases: [] as Status["phase"][], polishing: [] as string[] }
   const host: ControllerHost = {
     settings: () => settings,
     setStatus: (status) => {
       if (events.phases.at(-1) !== status.phase) events.phases.push(status.phase)
+      if (status.polishing && events.polishing.at(-1) !== status.polishing) events.polishing.push(status.polishing)
     },
     toast: (message) => void events.toasts.push(message),
     alert: async (title, message) => void events.toasts.push(`ALERT ${title}: ${message}`),
@@ -84,6 +85,7 @@ function setup(overrides: Partial<Settings> = {}, transcriber?: typeof transcrib
     insert: (text) => (events.inserted.push(text), true),
     submit: () => void events.submits++,
     shortcut: () => "ctrl+x v",
+    polisher: () => polisher,
   }
   const fakeTranscribe: typeof transcribe = async () => ({ text: "Run the tests please.", speechSeconds: 1.5, elapsedMs: 1 })
   const controller = new VoiceController(host, { createRecorder: () => recorder, transcribe: transcriber ?? fakeTranscribe })
@@ -183,5 +185,79 @@ describe("Enter during dictation", () => {
     await tick(60)
     expect(events.submits).toBe(0)
     expect(events.inserted).toEqual([])
+  })
+})
+
+describe("AI cleanup (fake model, nothing leaves the test)", () => {
+  const rambling: typeof transcribe = async () => ({
+    text: "Okay so um I want to, I want you to uh refactor the the login page, no wait, the signup page and stuff.",
+    speechSeconds: 6,
+    elapsedMs: 1,
+  })
+
+  async function dictate(polisher: Polisher | undefined, overrides: Partial<Settings> = {}, during?: (c: VoiceController) => void) {
+    const ctx = setup(overrides, rambling, polisher)
+    await ctx.controller.toggle("handsfree")
+    ctx.recorder.feed(chunk(1, 0.3, "speech"))
+    ctx.recorder.feed(chunk(2, 0.002, "noise"))
+    if (during) {
+      await until(() => ctx.events.polishing.length > 0)
+      during(ctx.controller)
+    }
+    await until(() => ctx.events.inserted.length > 0 || ctx.controller.phase === "idle")
+    return ctx
+  }
+
+  test("uses the model's rewrite, then the offline rules as a final pass", async () => {
+    let sent = ""
+    const { events } = await dictate({
+      label: "Fake Haiku",
+      run: async (text) => ((sent = text), "I want you to refactor the signup page and stuff."),
+    })
+    expect(sent).toContain("no wait") // the model sees the corrections, not a pre-chewed version
+    expect(events.polishing).toEqual(["Fake Haiku"])
+    expect(events.inserted).toEqual(["I want you to refactor the signup page."])
+  })
+
+  test("falls back to the offline cleanup when the model fails", async () => {
+    const { events } = await dictate({ label: "Broken", run: async () => Promise.reject(new Error("rate_limit")) })
+    expect(events.inserted).toEqual(["I want you to refactor the signup page."])
+    expect(events.toasts.some((t) => t.includes("rate_limit") && t.includes("offline cleanup"))).toBe(true)
+  })
+
+  test("falls back when the model answers instead of rewriting", async () => {
+    const essay = "Sure! Here is a detailed plan for refactoring your signup page. First, extract the form into its own component. ".repeat(4)
+    const { events } = await dictate({ label: "Chatty", run: async () => essay })
+    expect(events.inserted).toEqual(["I want you to refactor the signup page."])
+  })
+
+  test("falls back after the timeout", async () => {
+    const { events } = await dictate(
+      { label: "Slow", run: (_text, signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))) },
+      { aiTimeoutMs: 2000 },
+    )
+    expect(events.inserted).toEqual(["I want you to refactor the signup page."])
+    expect(events.toasts.some((t) => t.includes("longer than 2s"))).toBe(true)
+  }, 5000)
+
+  test("Esc while the AI runs skips only the AI step", async () => {
+    const { events } = await dictate(
+      { label: "Slow", run: (_text, signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")))) },
+      {},
+      (controller) => expect(controller.cancel()).toBe(true),
+    )
+    expect(events.inserted).toEqual(["I want you to refactor the signup page."])
+    expect(events.toasts.some((t) => t.includes("Skipped AI cleanup"))).toBe(true)
+  })
+
+  test("short dictations skip the AI round trip", async () => {
+    let called = false
+    const ctx = setup({}, async () => ({ text: "Run the tests.", speechSeconds: 1, elapsedMs: 1 }), { label: "X", run: async (t) => ((called = true), t) })
+    await ctx.controller.toggle("handsfree")
+    ctx.recorder.feed(chunk(1, 0.3, "speech"))
+    ctx.recorder.feed(chunk(2, 0.002, "noise"))
+    await until(() => ctx.events.inserted.length > 0)
+    expect(called).toBe(false)
+    expect(ctx.events.inserted).toEqual(["Run the tests."])
   })
 })

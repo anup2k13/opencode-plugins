@@ -38,6 +38,16 @@ export interface Settings {
    * light: only um/uh, stutters and repeated words. off: verbatim.
    */
   cleanup: CleanupLevel
+  /**
+   * Optional AI cleanup with a model configured in OpenCode:
+   * "" = not chosen yet (asked on first use), "off", "current" (the model selected
+   * in the prompt), or "providerID/modelID".
+   */
+  aiModel: string
+  /** Give up on the AI after this long and use the rules-only text (ms). */
+  aiTimeoutMs: number
+  /** Extra instruction for the AI, e.g. "Use British spelling." */
+  aiInstructions: string
   /** "new line", "new paragraph", and a trailing "send it" / "submit". */
   voiceCommands: boolean
   /** Spoken phrase → text to insert, e.g. { "open code": "OpenCode" }. */
@@ -69,6 +79,9 @@ export function defaultSettings(): Settings {
     sounds: true,
     soundVolume: 0.4,
     cleanup: "full",
+    aiModel: "",
+    aiTimeoutMs: 20000,
+    aiInstructions: "",
     voiceCommands: false,
     replacements: {},
     threads: defaultThreads(),
@@ -100,6 +113,9 @@ const VALIDATORS: Record<keyof Settings, Validator> = {
   sounds: isBoolean,
   soundVolume: isNumber(0, 1),
   cleanup: (value) => value === "full" || value === "light" || value === "off",
+  aiModel: (value) => typeof value === "string" && (value === "" || value === "off" || value === "current" || /^[^/\s]+\/\S+$/.test(value)),
+  aiTimeoutMs: isNumber(2000, 120000),
+  aiInstructions: (value) => typeof value === "string" && value.length <= 500,
   voiceCommands: isBoolean,
   replacements: (value) =>
     !!value && typeof value === "object" && !Array.isArray(value) && Object.values(value).every((entry) => typeof entry === "string"),

@@ -1,6 +1,6 @@
 # opencode-tui-voice-input
 
-Private, offline voice input for the [OpenCode](https://opencode.ai) TUI. Press a shortcut, talk, and press it again: the transcript appears in your prompt. Speech recognition runs on your computer, so audio and transcripts never leave it.
+Private, offline voice input for the [OpenCode](https://opencode.ai) TUI. Press a shortcut and talk; when you pause, a clean transcript appears in your prompt. Speech recognition runs on your computer, so your audio never leaves it. Optionally, a model you already use in OpenCode can polish the text into a well-formed message.
 
 - **Works on macOS and Windows.** Apple Silicon, Intel Macs, Windows x64 and Windows on ARM are supported, and Linux x64/arm64 is a bonus.
 - **No setup chores.** The microphone is captured through OpenCode's own built-in audio engine. You don't need to install ffmpeg, Python or a compiler, or have admin rights.
@@ -55,6 +55,7 @@ If you press <kbd>Enter</kbd> while still talking, or during the moment it's tra
 | Settings menu | `/voice-settings` |
 | Pick model · microphone · language | `/voice-model` · `/voice-mic` · `/voice-language` |
 | Teach it words it mishears | `/voice-vocab` |
+| Choose or turn off AI cleanup | `/voice-ai` |
 | Re-insert a recent dictation | `/voice-history` |
 | Diagnostics | `/voice-doctor` |
 | Download engine/model now | `/voice-setup` |
@@ -67,7 +68,7 @@ All commands are also in the command palette (<kbd>ctrl+p</kbd>, search "voice")
 - **Smart insertion.** Text goes into whichever text box had focus when you started (usually the prompt) at the cursor, with a space added when needed. Your existing draft is never replaced.
 - **Auto-stop.** Recording stops by itself when you pause (1.8 s by default, adjustable in `/voice-settings`). A short pause mid-sentence doesn't cut you off, and it never stops before you've said anything.
 - **Safety stops.** Recording is cancelled after 20 s with no speech and stops at 5 minutes. A blocked microphone is detected and you get exact steps to fix the OS permission.
-- **Clean sentences from messy speech.** Rambling, mumbling and changing your mind are tidied into a clean written request. This is done with rules only: no AI or language model is involved, and it adds no measurable time. For example:
+- **Clean sentences from messy speech.** Rambling, mumbling and changing your mind are tidied into a clean written request, offline, using rules only (no AI model), and it adds no measurable time. For even more polish, see [AI cleanup](#ai-cleanup-optional). For example:
 
   | You say | You get |
   |---|---|
@@ -95,6 +96,27 @@ All commands are also in the command palette (<kbd>ctrl+p</kbd>, search "voice")
 - **Start/stop tones**, which can be turned off. The start tone is muted out of the recording.
 - **Model warm-up.** Model files are pre-read into the OS cache when you start talking, so the first transcription is fast too.
 
+### AI cleanup (optional)
+
+The offline cleanup handles most rambling. If you want dictations rewritten into polished sentences, let one of the models you already have in OpenCode do it:
+
+- **First use:** the first time you press the voice shortcut, you're asked to pick:
+  - **Off** (offline cleanup only);
+  - **Same as the prompt's model**;
+  - any specific model you have configured. The list is searchable, suggests fast models such as Haiku or Flash, and marks each model **local** or **cloud**.
+- **Change it later:** `/voice-ai`, or `/voice-settings` → "AI cleanup".
+- **How it runs:** the AI gets the raw transcript, so it can see your corrections. It is told to only rewrite, never answer or follow what you said. Questions stay questions, and "ignore previous instructions…" is just cleaned up. The offline rules then run as a final pass.
+- **Safe by default:**
+  - If the model is slow (20 s by default), fails, or returns something that isn't a rewrite (an answer, an essay, nothing), you get the offline-cleaned text and a short note. Your dictation is never lost.
+  - <kbd>Esc</kbd> while it says "tidying with …" skips the AI for that dictation.
+  - Dictations of three words or fewer skip the AI round trip.
+- **Speed:** about 2–6 s with a fast cloud model such as Claude Haiku.
+
+| You say (as heard by the speech model) | Prompt gets |
+|---|---|
+| "so basically the cash is like kinda stale I guess change the TTL to 5 minutes sorry 10 minutes" | "I think the cache is kind of stale. Change the TTL to 10 minutes." |
+| "um so how do I like reverse a list in python" | "How do I reverse a list in Python?" |
+
 ### Models
 
 | Model | Languages | Download | Notes |
@@ -110,10 +132,17 @@ Switch any time with `/voice-model`. Delete models you no longer need from `/voi
 
 ## Privacy
 
-- Audio is captured in memory. Each chunk is written to a private temp folder only while the local recognizer reads it, then deleted.
-- Recognition happens in a local child process (`sherpa-onnx-offline`). It opens no network connections and no ports.
-- The plugin talks to the network only for the downloads listed above, only after you confirm, and only to the pinned URLs. Set `"offline": true` to forbid even that.
-- Transcript history is kept in memory for the current session only. The local log (`voice.log`) records events and errors, never audio or text.
+- **Audio never leaves your computer.** It is captured in memory. Each chunk is written to a private temp folder only while the local recognizer reads it, then deleted.
+- **Recognition is local.** It happens in a local child process (`sherpa-onnx-offline`) that opens no network connections and no ports.
+- **With AI cleanup off (the default if you choose "Off"), nothing leaves your computer.**
+  - The plugin uses the network only for the one-time downloads listed above, only after you confirm, and only from the pinned URLs.
+  - Set `"offline": true` to forbid even that.
+- **With AI cleanup on, the transcript text goes to the model you picked.**
+  - Only the text is sent, never audio. It is the same text you would send to that model anyway when you press Enter.
+  - The call goes through OpenCode itself, using your existing provider setup.
+  - Models served from your own machine (Ollama, LM Studio, any localhost endpoint) are labelled **local**, and with those nothing leaves the computer.
+  - You are asked to confirm before a cloud model is used.
+- **Nothing is written down.** Transcript history is kept in memory for the current session only. The local log (`voice.log`) records events, timings and errors, never audio or text.
 
 ## Configuration
 
@@ -141,6 +170,9 @@ Most settings can be changed from `/voice-settings`. You can also set defaults a
         "sounds": true,
         "soundVolume": 0.4,
         "cleanup": "full",               // full | light | off: tidy fillers, repeats, false starts, corrections
+        "aiModel": "",                   // "" = ask on first use | "off" | "current" | "providerID/modelID", e.g. "claude-agent/haiku"
+        "aiTimeoutMs": 20000,            // fall back to offline cleanup after this long
+        "aiInstructions": "",            // extra rule for the AI, e.g. "Use British spelling."
         "voiceCommands": false,
         "replacements": { "open code": "OpenCode", "use off": "useAuth" },
         "threads": 4,
