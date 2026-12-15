@@ -1,5 +1,5 @@
 {
-  "name": "opencode-tui-voice-input",
+  "name": "@anup2k13/opencode-tui-voice-input",
   "version": "0.1.0",
   "description": "Private, offline voice input for the OpenCode TUI. Press a shortcut, speak, and the transcript lands in your prompt. Runs a local speech model on macOS and Windows; audio never leaves your machine.",
   "type": "module",
@@ -27,10 +27,14 @@
   },
   "files": [
     "src",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "opencode": ">=2.5.0"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

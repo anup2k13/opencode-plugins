@@ -1,5 +1,5 @@
 {
-  "name": "opencode-usage-limits",
+  "name": "@anup2k13/opencode-usage-limits",
   "version": "0.1.0",
   "description": "See the 5-hour and weekly usage limits of your connected providers (Claude, ChatGPT, OpenCode Go) in the OpenCode sidebar. Each provider starts collapsed; expand one to see its limits.",
   "type": "module",
@@ -29,10 +29,14 @@
   },
   "files": [
     "src",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "opencode": ">=2.5.0"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

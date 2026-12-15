@@ -2,7 +2,7 @@
 
 Pick **Antigravity CLI** in OpenCode to run a conversation through Google's `agy acp` agent. Each person signs in with their own Google account. Model availability and usage limits come from that account.
 
-Requires OpenCode **2.5.1+**, [Antigravity CLI](https://antigravity.google/docs/getting-started) **1.5.1+** with ACP session resume, and [Bun](https://bun.sh) for the source install. Tested on macOS with `agy` 1.5.25 and 1.5.31.
+Requires OpenCode **2.5.1+** and [Antigravity CLI](https://antigravity.google/docs/getting-started) **1.5.1+** with ACP session resume. A source install also needs [Bun](https://bun.sh). Tested on macOS with `agy` 1.5.25 and 1.5.31.
 
 ## Google Antigravity Terms of Service
 
@@ -14,7 +14,7 @@ Each user must sign in with their own account. Do not share, pool, or resell ind
 
 This is an independent community plugin. The assessment is ours, not a certification or endorsement by Google.
 
-## Install from GitHub
+## Install
 
 1. Install Antigravity CLI on the machine running the OpenCode server. Sign in and check your models:
 
@@ -25,23 +25,15 @@ This is an independent community plugin. The assessment is ours, not a certifica
 
    If `agy models` already lists your models, skip sign-in.
 
-2. Clone this repository and install the plugin dependencies:
+2. Add the plugin to your global OpenCode config:
 
    ```sh
-   git clone https://github.com/anup2k13/opencode-plugins.git
-   cd opencode-plugins/antigravity-login
-   bun install --frozen-lockfile
-   pwd
+   opencode plugin add @anup2k13/antigravity-login@latest
    ```
 
-3. Add the absolute folder path printed by `pwd` to `plugins` in `~/.config/opencode/opencode.json` or a project's `opencode.json`. Keep any existing entries.
+   To pick it alongside the other plugins in this repository, run `npx @anup2k13/opencode-plugins`. To use it in one project only, add `"@anup2k13/antigravity-login@latest"` to `plugins` in that project's `opencode.json` instead.
 
-   ```json
-   {
-     "$schema": "https://opencode.ai/config.json",
-     "plugins": ["/absolute/path/to/opencode-plugins/antigravity-login"]
-   }
-   ```
+3. To run from a source checkout instead, clone the repository, run `bun install --frozen-lockfile` in `opencode-plugins/antigravity-login`, and add that folder's absolute path to `plugins`.
 
 4. Use `/reload`, open `/models`, and choose an **Antigravity CLI** model. Send a prompt, then continue in the same OpenCode session. To start a separate conversation use `/new`.
 
@@ -55,7 +47,7 @@ If OpenCode can't find `agy`, replace the string in `plugins` with an object:
 
 ```json
 {
-  "package": "/absolute/path/to/opencode-plugins/antigravity-login",
+  "package": "@anup2k13/antigravity-login@latest",
   "options": { "binary": "/absolute/path/to/agy" }
 }
 ```
@@ -102,7 +94,7 @@ To use Auto for new sessions, set the plugin entry to:
 
 ```json
 {
-  "package": "/absolute/path/to/opencode-plugins/antigravity-login",
+  "package": "@anup2k13/antigravity-login@latest",
   "options": { "permissionMode": "auto" }
 }
 ```
@@ -129,6 +121,6 @@ bun run test:opencode
 bun pm pack
 ```
 
-The tests use a local mock ACP process and don't require Google credentials. The optional `test:opencode` check requires OpenCode on PATH and a POSIX shell. It creates an isolated project and verifies permissions, compaction, restart, resume and subagent isolation. The package contains the plugin source, manifest, README and license. To share without npm, distribute the `.tgz` or link to this directory on GitHub. For a tarball install, extract it, run `bun install --production` inside `package/`, and point `plugins` at that directory. After an npm release, users can set `"plugins": ["antigravity-login"]`.
+The tests use a local mock ACP process and don't require Google credentials. The optional `test:opencode` check requires OpenCode on PATH and a POSIX shell. It creates an isolated project and verifies permissions, compaction, restart, resume and subagent isolation. The package contains the plugin source, manifest, README and license. The npm package is `@anup2k13/antigravity-login`. To share without npm, distribute the `.tgz` or link to this directory on GitHub. For a tarball install, extract it, run `bun install --production` inside `package/`, and point `plugins` at that directory.
 
 References: [OpenCode server plugins](https://opencode.ai/docs/build/plugins/server), [ACP protocol](https://agentclientprotocol.com/protocol/overview), [Google’s Antigravity ACP guide](https://antigravity.google/docs/ide/extensions/acp/). This plugin uses your existing CLI profile.

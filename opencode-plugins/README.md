@@ -1,0 +1,37 @@
+# @anup2k13/opencode-plugins
+
+Install any of anup2k13's [OpenCode](https://opencode.ai) plugins with one command.
+
+```sh
+npx @anup2k13/opencode-plugins
+```
+
+Pick plugins with the arrow keys and space, then press enter. Each choice is added to your global OpenCode config with `opencode plugin add`. Terminal-only plugins go to `cli.json` and the rest to `opencode.json`. Plugins follow `@latest`, so OpenCode keeps them updated.
+
+| Plugin | Package | What it does |
+|---|---|---|
+| Antigravity login | [`@anup2k13/antigravity-login`](https://www.npmjs.com/package/@anup2k13/antigravity-login) | Run and resume Antigravity CLI conversations from OpenCode's model picker with your own Google login. |
+| Voice input | [`@anup2k13/opencode-tui-voice-input`](https://www.npmjs.com/package/@anup2k13/opencode-tui-voice-input) | Private, offline voice input for the OpenCode TUI. |
+| Usage limits | [`@anup2k13/opencode-usage-limits`](https://www.npmjs.com/package/@anup2k13/opencode-usage-limits) | 5-hour and weekly usage limits for Antigravity CLI, Claude, ChatGPT and OpenCode Go in the sidebar. |
+
+## Options
+
+```sh
+npx @anup2k13/opencode-plugins --all                          # everything, no questions
+npx @anup2k13/opencode-plugins antigravity-login usage-limits # just these
+npx @anup2k13/opencode-plugins --list                         # show the plugins
+npx @anup2k13/opencode-plugins --all --dry-run                # print the commands only
+npx @anup2k13/opencode-plugins --all --pin                    # don't follow @latest
+```
+
+`bunx` and `pnpm dlx` work too. Requires Node 18+ and OpenCode 2.5.0+ on your `PATH` (Antigravity login needs 2.5.1+).
+
+## Install one plugin without this tool
+
+```sh
+opencode plugin add @anup2k13/antigravity-login@latest
+opencode plugin add @anup2k13/opencode-tui-voice-input@latest
+opencode plugin add @anup2k13/opencode-usage-limits@latest
+```
+
+Remove one with `opencode plugin remove <package>@latest`, and list them with `opencode plugin list`.

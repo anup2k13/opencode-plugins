@@ -14,14 +14,19 @@ Private, offline voice input for the [OpenCode](https://opencode.ai) TUI. Press 
 
 ## Install
 
-Add the plugin to your **global** `~/.config/opencode/cli.json` (`%USERPROFILE%\.config\opencode\cli.json` on Windows). It is a terminal-only plugin, so it belongs in `cli.json`, not `opencode.json`.
+```sh
+opencode plugin add @anup2k13/opencode-tui-voice-input@latest
+```
+
+This adds the plugin to your **global** `~/.config/opencode/cli.json` (`%USERPROFILE%\.config\opencode\cli.json` on Windows). It is a terminal-only plugin, so it belongs in `cli.json`, not `opencode.json`. To pick it alongside the other plugins in this repository, run `npx @anup2k13/opencode-plugins`.
+
+To edit the config yourself, or to run from a local checkout:
 
 ```jsonc
 {
   "plugins": [
-    // from a local checkout:
-    "/path/to/opencode-plugins/opencode-tui-voice-input"
-    // or, once published: "opencode-tui-voice-input"
+    "@anup2k13/opencode-tui-voice-input@latest"
+    // or a local checkout: "/path/to/opencode-plugins/opencode-tui-voice-input"
   ]
 }
 ```

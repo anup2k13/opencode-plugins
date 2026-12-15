@@ -57,14 +57,21 @@ The Claude and ChatGPT endpoints are the ones their own apps use. They aren't pu
 
 ## Install
 
-The plugin has a server part (which holds credentials) and a TUI part (the sidebar), so it goes in **`opencode.json`**, not `cli.json`. OpenCode loads the TUI part automatically.
+```sh
+opencode plugin add @anup2k13/opencode-usage-limits@latest
+```
+
+To pick it alongside the other plugins in this repository, run `npx @anup2k13/opencode-plugins`.
+
+The plugin has a server part (which holds credentials) and a TUI part (the sidebar), so it goes in **`opencode.json`**, not `cli.json`. OpenCode loads the TUI part automatically. To edit the config yourself, or to run from a local checkout:
 
 ```jsonc
 // ~/.config/opencode/opencode.json
 {
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
-    "/path/to/opencode-plugins/opencode-usage-limits"
+    "@anup2k13/opencode-usage-limits@latest"
+    // or a local checkout: "/path/to/opencode-plugins/opencode-usage-limits"
   ]
 }
 ```
