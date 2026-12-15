@@ -31,7 +31,7 @@ Each meter shows what the tokens would cost at public API rates in USD. This is 
 
 Amounts use OpenCode's per-model session statistics across all projects on the connected server, filtered by provider. Window start is the reported reset minus five hours or seven days. Without a reset time the plugin uses a trailing window. Rates come from [models.dev](https://models.dev/api.json), with OpenCode's model prices as fallback. Input, output, reasoning and cached tokens are priced separately; absent cache rates use the input rate.
 
-The provider percentage can include other apps. OpenCode statistics cannot separate accounts on the same provider or reconstruct per-request long-context tiers, so window totals use base rates. Changes in models, rounded percentages, and activity outside OpenCode can affect projections. For a request-by-request total in the current session, see [session-api-value](../session-api-value).
+The provider percentage can include other apps. OpenCode statistics cannot separate accounts on the same provider or reconstruct per-request long-context tiers, so window totals use base rates. Changes in models, rounded percentages, and activity outside OpenCode can affect projections.
 
 ## Supported providers
 

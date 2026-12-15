@@ -1,4 +1,0 @@
-{
-  "extends": "../opencode-usage-limits/tsconfig.json",
-  "include": ["src"]
-}
