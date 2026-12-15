@@ -1,6 +1,6 @@
 {
   "name": "antigravity-login",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "Run Antigravity CLI sessions from OpenCode via ACP.",
   "author": "anup2k13",
@@ -12,12 +12,13 @@
   },
   "homepage": "https://github.com/anup2k13/opencode-plugins/tree/main/antigravity-login#readme",
   "keywords": ["opencode", "opencode-plugin", "antigravity", "acp", "agy"],
-  "exports": { ".": "./src/server.ts" },
+  "exports": { ".": "./src/server.ts", "./tui": "./src/tui.ts" },
   "files": ["src", "README.md", "LICENSE"],
   "engines": { "opencode": ">=2.5.1" },
   "scripts": {
     "login": "agy acp --login",
     "test": "bun test",
+    "test:opencode": "bun test/opencode.integration.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

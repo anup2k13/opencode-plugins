@@ -1,6 +1,7 @@
 import type { ContentBlock, PromptResponse } from "@agentclientprotocol/sdk/unstable"
 
 type Part = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } }
+  | { type: "file"; file: { filename: string; file_data: string } }
 type Message = { role: string; content: string | Part[] }
 
 // ACP retains earlier turns. Only send the pending user messages on resume.
@@ -14,16 +15,27 @@ export function prompt(messages: Message[], resume: boolean): ContentBlock[] {
     blocks.push({ type: "text", text: `Previous conversation:\n${transcript.join("\n")}\n\nCurrent request:\n` })
   }
   const historyLength = blocks.length
+  let bytes = 0
   for (const m of messages.slice(last + 1)) {
     if (m.role !== "user") continue
     if (typeof m.content === "string") blocks.push({ type: "text", text: m.content })
     else for (const p of m.content) {
       if (p.type === "text") blocks.push(p)
-      else {
+      else if (p.type === "file") {
+        const data = /^data:application\/pdf;base64,(.+)$/.exec(p.file.file_data)?.[1]
+        if (!data) throw new Error("Antigravity requires inline PDF data")
+        bytes += Buffer.byteLength(data, "base64")
+        const uri = `attachment:///${encodeURIComponent(p.file.filename)}`
+        blocks.push({ type: "resource", resource: { uri, mimeType: "application/pdf", blob: data } })
+      } else {
         const match = /^data:(image\/[^;]+);base64,(.+)$/.exec(p.image_url.url)
         if (!match) throw new Error("Antigravity requires inline image data")
+        const size = Buffer.byteLength(match[2], "base64")
+        if (size > 10 * 1024 * 1024) throw new Error("Antigravity images must be 10 MiB or smaller.")
+        bytes += size
         blocks.push({ type: "image", mimeType: match[1], data: match[2] })
       }
+      if (bytes > 50 * 1024 * 1024) throw new Error("Antigravity attachments exceed 50 MiB.")
     }
   }
   if (blocks.length === historyLength) throw new Error("No user prompt for Antigravity")
@@ -49,7 +61,7 @@ function chatUsage(usage: PromptResponse["usage"]) {
 }
 
 // OpenCode's native compatible protocol consumes chat-completion SSE in-process.
-export function stream(model: string, signal: AbortSignal, run: (write: (s: string) => void, signal: AbortSignal) => Promise<PromptResponse["usage"]>) {
+export function stream(model: string, signal: AbortSignal, run: (write: (s: string) => void, signal: AbortSignal, activity: (s: string) => void, finish: (reason: string) => void) => Promise<PromptResponse["usage"]>) {
   const cancel = new AbortController()
   const combined = AbortSignal.any([signal, cancel.signal])
   const encoder = new TextEncoder()
@@ -63,9 +75,10 @@ export function stream(model: string, signal: AbortSignal, run: (write: (s: stri
         controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`))
       }
       send({ role: "assistant" })
-      void Promise.resolve().then(() => run(content => send({ content }), combined)).then(usage => {
+      let reason = "stop"
+      void Promise.resolve().then(() => run(content => send({ content }), combined, reasoning_content => send({ reasoning_content }), value => { reason = value })).then(usage => {
         if (cancel.signal.aborted) return
-        send({}, "stop", chatUsage(usage))
+        send({}, reason, chatUsage(usage))
         controller.enqueue(encoder.encode("data: [DONE]\n\n"))
         controller.close()
       }, error => controller.error(error))
