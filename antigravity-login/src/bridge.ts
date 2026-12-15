@@ -60,29 +60,41 @@ function chatUsage(usage: PromptResponse["usage"]) {
   }
 }
 
+// OpenCode stops reading a response that sends nothing for a while. Approvals and long tool runs can be silent
+// for minutes, so an empty delta keeps the stream alive without adding content.
+const KEEPALIVE = 15_000
+
 // OpenCode's native compatible protocol consumes chat-completion SSE in-process.
-export function stream(model: string, signal: AbortSignal, run: (write: (s: string) => void, signal: AbortSignal, activity: (s: string) => void, finish: (reason: string) => void) => Promise<PromptResponse["usage"]>) {
+export function stream(model: string, signal: AbortSignal, run: (write: (s: string) => void, signal: AbortSignal, activity: (s: string) => void, finish: (reason: string) => void) => Promise<PromptResponse["usage"]>, keepalive = KEEPALIVE) {
   const cancel = new AbortController()
   const combined = AbortSignal.any([signal, cancel.signal])
   const encoder = new TextEncoder()
   const id = `chatcmpl-${crypto.randomUUID()}`
   const created = Math.floor(Date.now() / 1000)
+  let timer: ReturnType<typeof setInterval> | undefined
   return new Response(new ReadableStream({
     start(controller) {
+      let last = Date.now()
       function send(delta: object, finish_reason: string | null = null, usage?: ReturnType<typeof chatUsage>) {
         if (combined.aborted) return
+        last = Date.now()
         const chunk = { id, created, model, object: "chat.completion.chunk", usage, choices: [{ index: 0, delta, finish_reason }] }
         controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`))
       }
       send({ role: "assistant" })
+      timer = setInterval(() => { if (Date.now() - last >= keepalive) send({}) }, Math.min(keepalive, 5000))
       let reason = "stop"
       void Promise.resolve().then(() => run(content => send({ content }), combined, reasoning_content => send({ reasoning_content }), value => { reason = value })).then(usage => {
+        clearInterval(timer)
         if (cancel.signal.aborted) return
         send({}, reason, chatUsage(usage))
         controller.enqueue(encoder.encode("data: [DONE]\n\n"))
         controller.close()
-      }, error => controller.error(error))
+      }, error => {
+        clearInterval(timer)
+        if (!cancel.signal.aborted) controller.error(error)
+      })
     },
-    cancel() { cancel.abort() },
+    cancel() { clearInterval(timer); cancel.abort() },
   }), { headers: { "content-type": "text/event-stream" } })
 }

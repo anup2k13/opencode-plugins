@@ -1,10 +1,13 @@
 import {
   client, ndJsonStream, type ContentBlock, type RequestPermissionRequest, type NewSessionResponse,
-  type PromptResponse, type ElicitationSchema, type CreateElicitationResponse, type SessionUpdate,
-  type McpServer, type InitializeResponse,
+  type PromptResponse, type ElicitationSchema, type SessionUpdate, type McpServer, type InitializeResponse,
 } from "@agentclientprotocol/sdk/unstable"
-import type { Mode } from "./permissions"
-import { relative, resolve } from "node:path"
+import { workspacePath, type Mode } from "./permissions"
+import { relative } from "node:path"
+import { describeError } from "./errors"
+
+/** How OpenCode answered a tool request. `stop` ends the turn, like rejecting a built-in tool. */
+export type Decision = { allow: true } | { allow: false; stop?: boolean; feedback?: string }
 
 export interface Turn {
   binary: string
@@ -17,26 +20,68 @@ export interface Turn {
   authMethod?: string
   systemAppend?: string
   mcpServers?: McpServer[]
+  clientVersion?: string
   prompt: ContentBlock[]
   recover?(): ContentBlock[]
   signal: AbortSignal
   remember(id: string): Promise<void>
-  approve(request: RequestPermissionRequest): Promise<string | undefined>
-  ask?(title: string, schema: ElicitationSchema): Promise<CreateElicitationResponse>
+  approve(request: RequestPermissionRequest): Promise<Decision | undefined>
+  /** The agent asked the person something. The text is shown and the turn ends; the reply is the next message. */
+  question?(text: string): void
+  questionText?: { permission(request: RequestPermissionRequest): string; form(message: string, schema: ElicitationSchema): string }
   write(text: string): void
   activity?(text: string): void
   finish?(reason: "length" | "content_filter"): void
-  commands?(names: string[]): void
+  commands?(list: Command[]): void
+  context?(used: number, size: number): void
+  title?(title: string): void
+  account?(info: { tier?: string }): void
 }
+
+export interface Command { name: string; description?: string; hint?: string }
 
 function spawnAgent(turn: Turn) {
   try {
-    const args = [turn.binary, "acp"]
-    if (turn.mode === "turbo") args.push("--dangerously-skip-permissions")
-    return Bun.spawn(args, { cwd: turn.cwd, stdin: "pipe", stdout: "pipe", stderr: "ignore" })
+    return Bun.spawn([turn.binary, "acp"], {
+      cwd: turn.cwd, stdin: "pipe", stdout: "pipe", stderr: "ignore",
+      // Updates are applied outside a conversation; an in-place update must not race a running turn.
+      env: { ...process.env, AGY_CLI_DISABLE_AUTO_UPDATE: "1" },
+    })
   } catch (cause) {
-    throw new Error(`Cannot start ${turn.binary} acp. Install Antigravity CLI or set the plugin's binary option.`, { cause })
+    throw new Error("Antigravity isn't installed on this computer, or the plugin's `binary` option is wrong. " +
+      "Install it from https://antigravity.google/download and try again.", { cause })
   }
+}
+
+const COMMAND_KEYS = ["CommandLine", "command_line", "commandLine", "command"]
+const PATH_KEYS = ["TargetFile", "target_file", "AbsolutePath", "absolute_path", "Path", "File", "DirectoryPath"]
+function field(input: unknown, keys: string[]) {
+  if (!input || typeof input !== "object") return
+  for (const key of keys) {
+    const value = (input as Record<string, unknown>)[key]
+    if (typeof value === "string" && value.trim()) return value.trim()
+  }
+}
+
+/** A short, path-relative description of a tool call, in the voice of OpenCode's own tool rows. */
+export function describeTool(u: { title?: string | null; kind?: string | null; rawInput?: unknown; locations?: { path: string }[] | null }, cwd: string) {
+  const local = (path: string) => {
+    const rel = relative(cwd, workspacePath(cwd, path))
+    return rel.startsWith("..") ? path : rel || "."
+  }
+  const command = field(u.rawInput, COMMAND_KEYS)
+  const path = u.locations?.[0]?.path ?? field(u.rawInput, PATH_KEYS)
+  let text: string
+  if (command) text = `$ ${command}`
+  else if (path && (u.kind === "read" || u.kind === "edit" || u.kind === "delete" || u.kind === "move")) {
+    text = `${{ read: "Read", edit: "Edit", delete: "Delete", move: "Move" }[u.kind]} ${local(path)}`
+  } else if (/^Run [a-z][a-z0-9]*(?:_[a-z0-9]+)+$/.test(u.title ?? "")) {
+    // Internal tool names such as "Run ask_question" read as "Ask question".
+    const words = u.title!.slice(4).split("_").join(" ")
+    text = words[0].toUpperCase() + words.slice(1)
+  } else text = (u.title || u.kind || "Tool").replace(/(?:\.\.\/)+[^\s]+|\/[^\s]+/g, p => p.startsWith("/") || p.startsWith("..") ? local(p) : p)
+  text = text.replace(/\s+/g, " ").trim()
+  return text.length > 160 ? text.slice(0, 157) + "…" : text
 }
 
 function render(turn: Turn) {
@@ -57,12 +102,8 @@ function render(turn: Turn) {
       if (next && next !== plan) turn.activity?.(`\n${next}\n`)
       plan = next
     } else if (u.sessionUpdate === "tool_call" || u.sessionUpdate === "tool_call_update") {
-      const title = (u.title || tools.get(u.toolCallId) || u.kind || "Tool")
-        .replace(/(?:\.\.\/)+[^\s]+/g, path => {
-          const local = relative(turn.cwd, resolve(turn.cwd, path))
-          return local.startsWith("..") ? path : local
-        }).replaceAll(turn.cwd + "/", "")
-        .replace(/\s+/g, " ").trim().slice(0, 180)
+      if (!tools.has(u.toolCallId) && u.toolCallId.startsWith("interaction_")) return
+      const title = tools.get(u.toolCallId) ?? describeTool(u, turn.cwd)
       if (!tools.has(u.toolCallId)) {
         tools.set(u.toolCallId, title)
         separate = wroteText
@@ -70,24 +111,31 @@ function render(turn: Turn) {
       }
       if (u.status === "failed" && !reported.has(u.toolCallId)) {
         reported.add(u.toolCallId)
-        turn.activity?.(`\n${title} failed\n`)
+        turn.activity?.(`\n${title} — failed\n`)
       }
       for (const part of u.content ?? []) {
         if (part.type === "diff" && !reported.has(`${u.toolCallId}:${part.path}`)) {
           reported.add(`${u.toolCallId}:${part.path}`)
           const before = part.oldText?.split("\n").length ?? 0
-          turn.activity?.(`\n${part.path} · ${before} → ${part.newText.split("\n").length} lines\n`)
+          const local = relative(turn.cwd, workspacePath(turn.cwd, part.path))
+          turn.activity?.(`\n${local.startsWith("..") ? part.path : local} · ${before} → ${part.newText.split("\n").length} lines\n`)
         }
       }
+    } else if (u.sessionUpdate === "usage_update") {
+      turn.context?.(u.used, u.size)
+    } else if (u.sessionUpdate === "session_info_update" && u.title) {
+      turn.title?.(u.title)
     }
   }
 }
 
 function compatible(init: InitializeResponse) {
-  if (init.protocolVersion !== 1) throw new Error(`Unsupported Antigravity ACP protocol ${init.protocolVersion}. Expected v1.`)
+  if (init.protocolVersion !== 1) {
+    throw new Error("This version of Antigravity isn't supported yet. Update the antigravity-login plugin.")
+  }
   const v = /(\d+)\.(\d+)\.(\d+)/.exec(init.agentInfo?.version ?? "")
   if (v && (+v[1] < 1 || (+v[1] === 1 && (+v[2] < 5 || (+v[2] === 5 && +v[3] < 1))))) {
-    throw new Error("Antigravity CLI 1.5.1 or newer is required. Run agy update.")
+    throw new Error("Antigravity 1.5.1 or newer is required. Run `agy update` in a terminal, then try again.")
   }
 }
 
@@ -102,7 +150,7 @@ function start(first: Turn) {
   let sessionId: string | undefined
   let active: Turn | undefined
   let update: ReturnType<typeof render> | undefined
-  let commands: string[] | undefined
+  let commands: Command[] | undefined
   let available: NewSessionResponse["modes"]
   let ready: Promise<void> | undefined
   let recovering = false
@@ -110,52 +158,85 @@ function start(first: Turn) {
   let originalEffort: string | undefined
   let previousEffort: string | undefined
   let steering: Promise<PromptResponse> | undefined
+  let stopping = false
   let idle: ReturnType<typeof setTimeout> | undefined
   let watchdog: ReturnType<typeof setTimeout> | undefined
   let waiting = 0
+  let tier: string | undefined
+  // A prompt can outlive one OpenCode step: when the person sends a message mid-turn, the current step ends and
+  // the next step re-attaches to the same prompt, so the message lands where it was sent.
+  let inflight: { done: boolean; result: Promise<PromptResponse> } | undefined
+  let handoff: PromiseWithResolvers<void> | undefined
+  let detached: { buffer: SessionUpdate[]; attached: PromiseWithResolvers<Turn | undefined>; timer: ReturnType<typeof setTimeout> } | undefined
   const commandList = Promise.withResolvers<void>()
+  /** The turn that should handle a request, waiting briefly for the next step after a hand-off. */
+  async function current() {
+    if (active) return active
+    if (detached) return detached.attached.promise
+  }
   function touch() {
     clearTimeout(watchdog)
-    if (!waiting && active) watchdog = setTimeout(() => close(new Error("Antigravity was inactive for 15 minutes.")), 900_000)
+    if (!waiting && active) watchdog = setTimeout(() => close(new Error("Antigravity stopped responding for 15 minutes, so the turn was ended. Send your message again to continue.")), 900_000)
   }
   async function review<T>(fn: () => Promise<T>) {
     waiting++
     touch()
     try { return await fn() } finally { waiting--; touch() }
   }
+  /** Ends the running prompt without an error, keeping what was already written. */
+  function stop() {
+    if (!active || stopping) return
+    stopping = true
+    void agent.notify("session/cancel", { sessionId }).catch(() => {})
+  }
   const app = client()
   app.onNotification("session/update", ({ params }) => {
     if (sessionId && params.sessionId !== sessionId) return
     const u = params.update
     if (u.sessionUpdate === "available_commands_update") {
-      commands = u.availableCommands.map(c => c.name)
+      commands = u.availableCommands.map(c => ({
+        name: c.name, description: c.description || undefined,
+        hint: c.input && "hint" in c.input ? c.input.hint || undefined : undefined,
+      }))
       commandList.resolve()
     }
+    if (!active && detached) return void detached.buffer.push(u)
     if (!active || active.signal.aborted) return
     touch()
     update?.(u)
   })
   app.onRequest("session/request_permission", async ({ params }) => {
-    const turn = active
-    const question = params.toolCall.toolCallId.startsWith("interaction_")
-    if (turn && params.sessionId === sessionId && !turn.signal.aborted && (turn.mode !== "plan" || question)) {
-      const optionId = await review(() => turn.approve(params)).catch(() => undefined)
-      if (active === turn && optionId && params.options.some(o => o.optionId === optionId) && !turn.signal.aborted) {
-        return { outcome: { outcome: "selected", optionId } }
-      }
+    const turn = await current()
+    if (!turn || params.sessionId !== sessionId || turn.signal.aborted || stopping) return { outcome: { outcome: "cancelled" } }
+    if (params.toolCall.toolCallId.startsWith("interaction_")) {
+      // OpenCode has no reliable in-turn picker, so the question goes to the transcript.
+      turn.question?.(turn.questionText?.permission(params) ?? params.toolCall.title ?? "")
+      stop()
+      return { outcome: { outcome: "cancelled" } }
     }
-    if (turn && active === turn && params.sessionId === sessionId && !turn.signal.aborted && !question) {
-      const deny = params.options.find(o => o.kind === "reject_once")
-      if (deny) return { outcome: { outcome: "selected", optionId: deny.optionId } }
+    const decision = await review(() => turn.approve(params)).catch(() => undefined)
+    const find = (...kinds: string[]) => kinds.map(k => params.options.find(o => o.kind === k)).find(Boolean)
+    if (active === turn && !turn.signal.aborted && decision?.allow) {
+      // OpenCode remembers "Always allow"; the agent's own profile is never changed.
+      const allow = find("allow_once", "allow_always")
+      if (allow) return { outcome: { outcome: "selected", optionId: allow.optionId } }
     }
-    return { outcome: { outcome: "cancelled" } }
+    const reject = find("reject_once", "reject_always")
+    if (active === turn && decision && !decision.allow) {
+      if (decision.stop) stop()
+      else if (decision.feedback) void steer(decision.feedback, false).catch(() => {})
+    }
+    return reject && active === turn ? { outcome: { outcome: "selected", optionId: reject.optionId } } : { outcome: { outcome: "cancelled" } }
   })
   app.onRequest("elicitation/create", async ({ params }) => {
-    const turn = active
-    if (params.mode !== "form" || !turn?.ask || turn.signal.aborted || ("sessionId" in params && params.sessionId !== sessionId)) {
-      return { action: "cancel" }
+    const turn = await current()
+    if (turn && !turn.signal.aborted && !stopping && (!("sessionId" in params) || params.sessionId === sessionId)) {
+      const message = String(params.message ?? "")
+      turn.question?.(params.mode === "form" && turn.questionText
+        ? turn.questionText.form(message, params.requestedSchema as ElicitationSchema) : message)
+      stop()
     }
-    return await review(() => turn.ask!(params.message, params.requestedSchema as ElicitationSchema)).catch(() => ({ action: "cancel" }))
+    return { action: "cancel" }
   })
   const connection = app.connect(ndJsonStream(output, child.stdout))
   const { agent } = connection
@@ -172,23 +253,27 @@ function start(first: Turn) {
   }
   void connection.closed.then(() => close())
   function defaults(state?: NewSessionResponse & { models?: { currentModelId?: string } }) {
-    available = state?.modes
+    available = state?.modes ?? available
     const model = state?.configOptions?.find(o => o.id === "model")
-    originalModel = state?.models?.currentModelId ?? (model?.type === "select" ? model.currentValue : undefined)
+    originalModel = state?.models?.currentModelId ?? (model?.type === "select" ? model.currentValue : undefined) ?? originalModel
     const effort = state?.configOptions?.find(o => o.id === "thought_level")
     if (effort?.type === "select") originalEffort = effort.currentValue
+    const meta = state?._meta?.antigravity as { tier?: { name?: string } } | undefined
+    if (meta?.tier?.name) tier = meta.tier.name
   }
   async function initialize(turn: Turn) {
     const init = await agent.request<InitializeResponse>("initialize", {
-      protocolVersion: 1, clientCapabilities: { elicitation: { form: {} } },
-      clientInfo: { name: "opencode", version: "2.5.1" },
+      protocolVersion: 1, clientCapabilities: {},
+      clientInfo: { name: "opencode", title: "OpenCode", version: turn.clientVersion ?? "0" },
     })
     compatible(init)
     const methodId = turn.authMethod ?? "oauth-personal"
     try {
       await agent.request("authenticate", { methodId })
     } catch (cause) {
-      throw new Error(`Antigravity authentication failed (${methodId}). Check agy login and your account settings.`, { cause })
+      throw new Error(methodId === "oauth-personal"
+        ? "You're not signed in to Google Antigravity. Run `agy login` in a terminal, then send your message again."
+        : `Antigravity couldn't sign in with ${methodId}. Check the credentials for that sign-in method.`, { cause })
     }
     const workspace = { cwd: turn.cwd, mcpServers: turn.mcpServers ?? [] }
     if (turn.previous) {
@@ -222,15 +307,13 @@ function start(first: Turn) {
       grace = setTimeout(() => close(turn.signal.reason), 2000)
     }
     turn.signal.addEventListener("abort", abort, { once: true })
-    const startup = setTimeout(() => close(new Error("ACP startup timed out. Check agy acp --login.")), 60_000)
+    const startup = setTimeout(() => close(new Error("Antigravity took more than a minute to start. Check your connection and sign-in (`agy login`), then try again.")), 60_000)
     try {
       ready ??= initialize(turn)
       await ready
-      if (!sessionId) throw new Error("Antigravity returned no session ID.")
-      const modeId = turn.mode === "turbo" ? "default" : turn.mode
-      if (available && !available.availableModes.some(m => m.id === modeId)) {
-        throw new Error(`Antigravity doesn't offer ${modeId} here. Use /agy-mode to choose ${available.availableModes.map(m => m.id).join(", ")}.`)
-      }
+      if (!sessionId) throw new Error("Antigravity didn't start a conversation. Try again.")
+      if (tier) turn.account?.({ tier })
+      const modeId = available?.availableModes.some(m => m.id === turn.mode) === false ? "default" : turn.mode
       await agent.request("session/set_mode", { sessionId, modeId })
       const modelId = turn.model === "default" ? originalModel : turn.model
       if (modelId) await agent.request("session/set_model", { sessionId, modelId })
@@ -239,59 +322,108 @@ function start(first: Turn) {
       if (effort) await agent.request("session/set_config_option", { sessionId, configId: "thought_level", value: effort })
       previousEffort = turn.effort
       if (turn.compact && !commands) await Promise.race([commandList.promise, Bun.sleep(2000)])
-      if (turn.compact && !commands?.includes("compact")) return
+      if (commands) turn.commands?.(commands)
+      if (turn.compact && !commands?.some(c => c.name === "compact")) return
       clearTimeout(startup)
       turn.signal.throwIfAborted()
       active = turn
+      stopping = false
       update = render(turn)
       touch()
-      const prompt = turn.compact ? [{ type: "text", text: "/compact" }] : recovering ? turn.recover!() : turn.prompt
-      if (recovering) turn.write("The original CLI thread was unavailable. Continuing from the OpenCode transcript.\n\n")
-      recovering = false
-      let result = await agent.request<PromptResponse>("session/prompt", { sessionId, prompt })
-      if (steering && !turn.signal.aborted) {
-        const followup = await steering
-        if (result.stopReason === "cancelled" || followup.stopReason !== "cancelled") result = followup
+      if (detached) {
+        // Pick up what the agent did between the two steps.
+        const { buffer, attached, timer } = detached
+        detached = undefined
+        clearTimeout(timer)
+        for (const u of buffer) update(u)
+        attached.resolve(turn)
       }
+      if (inflight && !inflight.done) {
+        // The new message joins the running prompt as guidance.
+        steering = agent.request<PromptResponse>("session/prompt", { sessionId, prompt: turn.prompt })
+        void steering.catch(() => {})
+      } else {
+        const prompt = turn.compact ? [{ type: "text" as const, text: "/compact" }] : recovering ? turn.recover!() : turn.prompt
+        if (recovering) turn.write("_The earlier Antigravity conversation wasn't available, so it continues from this transcript._\n\n")
+        recovering = false
+        const first = agent.request<PromptResponse>("session/prompt", { sessionId, prompt })
+        const entry = { done: false, result: (async () => {
+          let result = await first
+          while (steering) {
+            const next = steering
+            steering = undefined
+            const followup = await next
+            if (result.stopReason === "cancelled" || followup.stopReason !== "cancelled") result = followup
+          }
+          return result
+        })().finally(() => { entry.done = true }) }
+        inflight = entry
+      }
+      handoff = Promise.withResolvers<void>()
+      const outcome = await Promise.race([inflight!.result.then(result => ({ result })), handoff.promise.then(() => undefined)])
+      if (!outcome) {
+        // End this step; the agent keeps working until the next step attaches.
+        const attached = Promise.withResolvers<Turn | undefined>()
+        detached = { buffer: [], attached, timer: setTimeout(() => {
+          detached = undefined
+          attached.resolve(undefined)
+          void agent.notify("session/cancel", { sessionId }).catch(() => {})
+        }, 120_000) }
+        return undefined
+      }
+      inflight = undefined
+      const { result } = outcome
       if (commands) turn.commands?.(commands)
       if (result.stopReason === "max_tokens" || result.stopReason === "max_turn_requests") turn.finish?.("length")
       else if (result.stopReason === "refusal") turn.finish?.("content_filter")
-      else if (result.stopReason !== "end_turn") throw new Error(`Antigravity stopped: ${result.stopReason}`)
+      else if (result.stopReason === "cancelled" && stopping && !turn.signal.aborted) return result.usage
+      else if (result.stopReason !== "end_turn") throw new Error(`Antigravity stopped (${result.stopReason}).`)
       return result.usage
     } catch (error) {
+      inflight = undefined
       close()
-      throw error
+      throw describeError(error)
     } finally {
       active = undefined
-      steering = undefined
+      handoff = undefined
+      if (!detached) steering = undefined
       update = undefined
+      stopping = false
       clearTimeout(startup)
       clearTimeout(grace)
       clearTimeout(watchdog)
       turn.signal.removeEventListener("abort", abort)
-      if (!closed) idle = setTimeout(close, 30 * 60_000)
+      if (!closed && !detached) idle = setTimeout(close, 30 * 60_000)
     }
   }
-  const turbo = first.mode === "turbo"
-  async function steer(text: string) {
-    if (!text || !sessionId || !active || active.compact || active.signal.aborted) throw new Error("No active Antigravity prompt to steer.")
-    if (steering) throw new Error("Guidance already sent for this turn.")
+  /** Ends the current OpenCode step so a message sent mid-turn becomes the next step. */
+  function release() {
+    if (!active || !handoff || active.compact || active.signal.aborted || stopping || waiting || steering || inflight?.done !== false) return false
+    handoff.resolve()
+    return true
+  }
+  async function steer(text: string, show = true) {
+    if (!text || !sessionId || !active || active.compact || active.signal.aborted || stopping) throw new Error("Antigravity isn't working on anything right now.")
+    if (steering) throw new Error("Guidance was already sent for this turn.")
     steering = agent.request<PromptResponse>("session/prompt", { sessionId, prompt: [{ type: "text", text }] })
     void steering.catch(() => {})
-    active.activity?.(`\nGuidance: ${text}\n`)
+    if (show) active.activity?.(`\n↳ ${text.replace(/\s+/g, " ").slice(0, 160)}\n`)
   }
-  return { run, close, steer, closed: connection.closed, matches: (turn: Turn) =>
-    !closed && sessionId === turn.previous && turbo === (turn.mode === "turbo") }
+  return {
+    run, close, steer, release, closed: connection.closed,
+    busy: () => !!active && !active.compact && !active.signal.aborted && !stopping && !steering,
+    matches: (turn: Turn) => !closed && sessionId === turn.previous,
+  }
 }
 
-// A location owns a pool. Never share an ACP process across OpenCode threads.
+// A location owns a pool. Never share an agent process across OpenCode threads.
 export class Sessions {
   private sessions = new Map<string, ReturnType<typeof start>>()
   private running = new Set<string>()
 
   async run(key: string, turn: Turn) {
     turn.signal.throwIfAborted()
-    if (this.running.has(key)) throw new Error("Antigravity is already running in this session.")
+    if (this.running.has(key)) throw new Error("Antigravity is already working in this session.")
     this.running.add(key)
     try {
       let session = this.sessions.get(key)
@@ -309,9 +441,19 @@ export class Sessions {
     }
   }
 
+  /** True while a prompt can still take guidance. */
+  busy(key: string) {
+    return this.running.has(key) && !!this.sessions.get(key)?.busy()
+  }
+
+  /** Ends the running step so the person's new message is delivered into the same agent turn. */
+  release(key: string) {
+    return this.running.has(key) && !!this.sessions.get(key)?.release()
+  }
+
   async steer(key: string, text: string) {
     const session = this.sessions.get(key)
-    if (!session) throw new Error("No active Antigravity prompt to steer.")
+    if (!session) throw new Error("Antigravity isn't working on anything right now.")
     await session.steer(text)
   }
 

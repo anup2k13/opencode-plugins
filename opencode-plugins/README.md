@@ -10,9 +10,9 @@ Pick plugins with the arrow keys and space, then press enter. Each choice is add
 
 | Plugin | Package | What it does |
 |---|---|---|
-| Antigravity login | [`@anup2k13/antigravity-login`](https://www.npmjs.com/package/@anup2k13/antigravity-login) | Run and resume Antigravity CLI conversations from OpenCode's model picker with your own Google login. |
+| Antigravity login | [`@anup2k13/antigravity-login`](https://www.npmjs.com/package/@anup2k13/antigravity-login) | Google Antigravity models in OpenCode's model picker, with your own Google sign-in and OpenCode's permission prompts. |
 | Voice input | [`@anup2k13/opencode-tui-voice-input`](https://www.npmjs.com/package/@anup2k13/opencode-tui-voice-input) | Private, offline voice input for the OpenCode TUI. |
-| Usage limits | [`@anup2k13/opencode-usage-limits`](https://www.npmjs.com/package/@anup2k13/opencode-usage-limits) | 5-hour and weekly usage limits for Antigravity CLI, Claude, ChatGPT and OpenCode Go in the sidebar. |
+| Usage limits | [`@anup2k13/opencode-usage-limits`](https://www.npmjs.com/package/@anup2k13/opencode-usage-limits) | 5-hour and weekly usage limits for Antigravity, Claude, ChatGPT and OpenCode Go in the sidebar. |
 
 ## Options
 

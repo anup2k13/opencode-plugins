@@ -1,110 +1,160 @@
-import type { Plugin } from "@opencode/plugin"
-import type { RequestPermissionRequest, ElicitationSchema, CreateElicitationResponse } from "@agentclientprotocol/sdk/unstable"
+import type { ElicitationSchema, RequestPermissionRequest, ToolCallUpdate } from "@agentclientprotocol/sdk/unstable"
+import { realpathSync } from "node:fs"
+import { dirname, isAbsolute, relative, resolve } from "node:path"
 
-export const modes = [
-  { value: "default", label: "Default", description: "Ask according to Antigravity CLI rules." },
-  { value: "accept-edits", label: "Accept edits", description: "Approve workspace edits automatically." },
-  { value: "auto", label: "Auto", description: "Approve edits and safe commands. Review risky commands." },
-  { value: "plan", label: "Plan", description: "Plan first and decline tool permission requests." },
-  { value: "turbo", label: "Turbo (skip permissions)", description: "Skip CLI approvals for this session, including commands and edits." },
-] as const
+const real = new Map<string, string>()
+/** Resolves a path against the workspace, accepting the workspace's real path too (macOS /var vs /private/var). */
+export function workspacePath(cwd: string, path: string) {
+  const absolute = resolve(cwd, path)
+  if (!real.has(cwd)) {
+    try { real.set(cwd, realpathSync(cwd)) } catch { real.set(cwd, cwd) }
+  }
+  const root = real.get(cwd)!
+  return root !== cwd && (absolute === root || absolute.startsWith(root + "/")) ? cwd + absolute.slice(root.length) : absolute
+}
 
-export type Mode = typeof modes[number]["value"]
+// Native modes the agent advertises. OpenCode's permission rules decide every request that reaches us.
+export const modes = ["default", "accept-edits", "auto", "plan"] as const
+export type Mode = typeof modes[number]
 
 export function permissionMode(value: unknown): Mode {
-  const mode = modes.find(m => m.value === value)
-  if (!mode) throw new Error(`Unknown Antigravity permission mode. Choose ${modes.map(m => m.value).join(", ")}.`)
-  return mode.value
+  if (modes.includes(value as Mode)) return value as Mode
+  throw new Error(`Unknown Antigravity permissionMode. Choose ${modes.join(", ")}.`)
 }
 
-type Choice = { value: string; label: string; description?: string }
-
-export function approvalChoices(request: RequestPermissionRequest): Choice[] {
-  const question = request.toolCall.toolCallId.startsWith("interaction_")
-  const result = request.options.flatMap(option => {
-    if (!option.optionId) return []
-    if (question) return [{ value: option.optionId, label: option.name || option.optionId }]
-    const label = { allow_once: "Allow once", allow_always: "Allow always", reject_once: "Deny", reject_always: "Always deny" }[option.kind]
-    if (!label) return []
-    const warning = option._meta?.["agy.security.warning"] as { message?: string; title?: string } | undefined
-    const description = [option.name, warning?.message || warning?.title].filter(s => s && s !== label).join(" — ")
-    return [{ value: option.optionId, label, description }]
-  })
-  // The first focused item must not accidentally persist an approval.
-  if (question) return result
-  const order = ["Allow once", "Deny", "Allow always", "Always deny"]
-  return result.sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label))
+/** One OpenCode permission check, in the same shape OpenCode's built-in tools use. */
+export interface Check {
+  action: string
+  resources: string[]
+  save?: string[]
 }
 
-export async function choose(ctx: Plugin.Context, sessionID: string, signal: AbortSignal,
-  title: string, options: readonly Choice[], description?: string, current?: string) {
-  if (!options.length || signal.aborted) return
-  const answer = await form(ctx, sessionID, signal, title,
-    [{ key: "choice", type: "string", title, description, required: true, options, default: current }])
-  return typeof answer?.choice === "string" ? answer.choice : undefined
+const COMMAND_KEYS = ["CommandLine", "command_line", "commandLine", "command", "cmd"]
+const PATH_KEYS = ["TargetFile", "target_file", "AbsolutePath", "absolute_path", "Path", "path", "File", "file",
+  "DirectoryPath", "directory_path", "SearchPath", "search_path"]
+const URL_KEYS = ["Url", "url", "URL", "uri"]
+const QUERY_KEYS = ["Query", "query", "Pattern", "pattern", "SearchQuery"]
+// Tools whose second word selects a subcommand, so "Allow always" saves `git status *` rather than `git *`.
+const SUBCOMMANDS = new Set(["git", "npm", "pnpm", "yarn", "bun", "npx", "bunx", "cargo", "go", "docker", "kubectl",
+  "gh", "brew", "pip", "pip3", "uv", "poetry", "make", "dotnet", "gradle", "mvn", "terraform", "gcloud", "aws", "az"])
+
+function pick(input: unknown, keys: string[]) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return
+  for (const key of keys) {
+    const value = (input as Record<string, unknown>)[key]
+    if (typeof value === "string" && value.trim()) return value.trim()
+  }
 }
 
-type Fields = Parameters<Plugin.Context["session"]["form"]["create"]>[0]["fields"]
+export function commandOf(call: Pick<ToolCallUpdate, "rawInput" | "rawOutput">) {
+  return pick(call.rawInput, COMMAND_KEYS) ?? pick(call.rawOutput, ["commandLine", "command_line"])
+}
+
+/** Splits a shell line into simple commands so each one is matched like OpenCode's shell tool does. */
+export function commands(line: string) {
+  const parts: string[] = []
+  let current = ""
+  let quote: string | undefined
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]
+    if (quote) {
+      if (c === quote) quote = undefined
+      else if (c === "\\" && quote === '"') current += c + (line[++i] ?? "")
+      current += c === "\\" && quote === '"' ? "" : c
+      continue
+    }
+    if (c === "'" || c === '"') { quote = c; current += c; continue }
+    if (c === "\\") { current += c + (line[++i] ?? ""); continue }
+    const two = line.slice(i, i + 2)
+    if (two === "&&" || two === "||") { parts.push(current); current = ""; i++; continue }
+    if (c === ";" || c === "|" || c === "\n") { parts.push(current); current = ""; continue }
+    current += c
+  }
+  parts.push(current)
+  return parts.map(p => p.trim()).filter(Boolean)
+}
+
+export function pattern(command: string) {
+  const words = command.split(/\s+/).filter(w => !/^\w+=/.test(w))
+  const [head, next] = words
+  if (!head) return command
+  return SUBCOMMANDS.has(head) && next && /^[a-z][\w:.-]*$/.test(next) ? `${head} ${next} *` : `${head} *`
+}
+
+function paths(call: ToolCallUpdate) {
+  const found = (call.locations ?? []).map(l => l.path).filter(Boolean)
+  const direct = pick(call.rawInput, PATH_KEYS)
+  if (direct) found.push(direct)
+  return [...new Set(found)]
+}
+
+function inside(cwd: string, path: string) {
+  const local = relative(cwd, path)
+  return !local.startsWith("..") && !isAbsolute(local)
+}
+
+/** Maps an Antigravity tool request to the permission checks OpenCode would run for its own tools. */
+export function checks(call: ToolCallUpdate, cwd: string): Check[] {
+  const command = commandOf(call)
+  const kind = call.kind ?? (command ? "execute" : undefined)
+  const absolute = paths(call).map(p => workspacePath(cwd, p))
+  const external = absolute.filter(p => !inside(cwd, p))
+  const outside: Check[] = external.length
+    ? [{ action: "external_directory", resources: [...new Set(external.map(p => `${dirname(p)}/*`))] }] : []
+  const shown = absolute.map(p => inside(cwd, p) ? relative(cwd, p) || "." : p)
+  if (kind === "execute" && command) {
+    const list = commands(command)
+    return [...outside, { action: "shell", resources: list, save: [...new Set(list.map(pattern))] }]
+  }
+  if ((kind === "edit" || kind === "delete" || kind === "move") && shown.length) {
+    return [...outside, { action: "edit", resources: shown, save: shown }]
+  }
+  if (kind === "read" && shown.length) return [...outside, { action: "read", resources: shown, save: shown }]
+  const url = pick(call.rawInput, URL_KEYS)
+  if (kind === "fetch" && url) {
+    const site = URL.canParse(url) ? `${new URL(url).origin}/*` : url
+    return [{ action: "webfetch", resources: [url], save: [site] }]
+  }
+  const query = pick(call.rawInput, QUERY_KEYS)
+  if (kind === "search" && query) return [...outside, { action: "grep", resources: [query], save: ["*"] }]
+  const title = (call.title || call.kind || "tool").replace(/\s+/g, " ").trim()
+  return [...outside, { action: "antigravity", resources: [title], save: [title] }]
+}
+
+const plain = (text: string) => text.replace(/\s+/g, " ").trim()
+
+/** Formats an agent question for the transcript. The person answers in their next message. */
+export function questionText(title: string, choices: string[]) {
+  const lines = [`**${plain(title) || "Antigravity has a question"}**`]
+  if (choices.length) lines.push("", ...choices.map((c, i) => `${i + 1}. ${plain(c)}`))
+  lines.push("", choices.length ? "_Reply with your choice to continue._" : "_Reply to continue._")
+  return lines.join("\n")
+}
+
+export function permissionQuestion(request: RequestPermissionRequest) {
+  return questionText(request.toolCall.title || "Antigravity has a question",
+    request.options.map(o => o.name || o.optionId).filter(Boolean))
+}
+
 type Choices = { enum?: string[]; enumNames?: string[]; oneOf?: { const: string; title?: string }[] }
-
-function choices(schema: Choices) {
-  return schema.oneOf?.map(o => ({ value: o.const, label: o.title || o.const })) ??
-    schema.enum?.map((value, i) => ({ value, label: schema.enumNames?.[i] || value }))
+function labels(schema: Choices | undefined) {
+  return schema?.oneOf?.map(o => o.title || o.const) ??
+    schema?.enum?.map((value, i) => schema.enumNames?.[i] || value) ?? []
 }
 
-export function questionFields(schema: ElicitationSchema): Fields | undefined {
-  const fields: Fields[number][] = []
-  for (const [key, prop] of Object.entries(schema.properties ?? {})) {
-    const base = { key, title: String(prop.title || key), required: schema.required?.includes(key),
-      description: typeof prop.description === "string" ? prop.description : undefined }
-    switch (prop.type) {
-      case "string": fields.push({ ...base, type: "string", options: choices(prop as Choices) }); break
-      case "integer": case "number": case "boolean": fields.push({ ...base, type: prop.type }); break
-      case "array": {
-        const options = choices((prop.items ?? {}) as Choices)
-        if (!options?.length) return
-        fields.push({ ...base, type: "multiselect", options })
-        break
-      }
-      default: return
-    }
+export function elicitationText(message: string, schema: ElicitationSchema) {
+  const props = Object.entries(schema.properties ?? {})
+  if (props.length <= 1) {
+    const prop = props[0]?.[1] as (Choices & { items?: Choices; title?: string }) | undefined
+    return questionText(message || String(prop?.title ?? ""), labels(prop?.items ?? prop))
   }
-  if (fields.length) return [fields[0], ...fields.slice(1)]
-}
-
-export async function ask(ctx: Plugin.Context, sessionID: string, signal: AbortSignal, title: string,
-  schema: ElicitationSchema): Promise<CreateElicitationResponse> {
-  const fields = questionFields(schema)
-  const answer = fields && await form(ctx, sessionID, signal, title, fields)
-  if (!answer) return { action: "cancel" }
-  return { action: "accept", content: structuredClone(answer) }
-}
-
-// Subscribe before creating the form so an immediate reply can't be missed.
-async function form(ctx: Plugin.Context, sessionID: string, signal: AbortSignal, title: string, fields: Fields) {
-  signal.throwIfAborted()
-  const stop = new AbortController()
-  const events = ctx.event.subscribe({ types: ["form.replied", "form.cancelled"], signal: AbortSignal.any([signal, stop.signal]) })
-  const iterator = events[Symbol.asyncIterator]()
-  let next = iterator.next()
-  let pending: Awaited<ReturnType<typeof ctx.session.form.create>> | undefined
-  try {
-    pending = await ctx.session.form.create({ sessionID, title, fields })
-    while (!signal.aborted) {
-      const event = await next
-      if (event.done) return
-      const { value } = event
-      if (value.data.sessionID === sessionID && value.data.id === pending.id) {
-        pending = undefined
-        if (value.type === "form.replied") return value.data.answer
-        return
-      }
-      next = iterator.next()
-    }
-  } finally {
-    stop.abort()
-    await next.catch(() => {})
-    await iterator.return?.()
-    if (pending) await ctx.session.form.cancel({ sessionID, formID: pending.id }).catch(() => {})
+  const lines = [`**${plain(message) || "Antigravity needs a few details"}**`, ""]
+  for (const [key, value] of props) {
+    const prop = value as Choices & { items?: Choices; title?: string; description?: string }
+    const options = labels(prop.items ?? prop)
+    const label = plain(String(prop.title || prop.description || key))
+    lines.push(`- ${label}${options.length ? `: ${options.join(" / ")}` : ""}`)
   }
+  lines.push("", "_Reply with your answers to continue._")
+  return lines.join("\n")
 }

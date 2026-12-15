@@ -22,7 +22,7 @@ export async function resume(context: Plugin.Context) {
     return
   }
   const sessionID = await context.ui.dialog.select<string>({
-    title: "Resume Antigravity conversation", placeholder: "Search by title…", options,
+    title: "Antigravity conversations", placeholder: "Search by title…", options,
   })
   if (sessionID) context.ui.router.navigate({ type: "session", sessionID })
 }
@@ -33,7 +33,7 @@ export default {
     context.keymap.layer(() => ({
       commands: [{
         id: "antigravity-login.resume", title: "Resume Antigravity conversation",
-        group: "Antigravity", palette: true, slash: { name: "agy-resume" },
+        group: "Antigravity", palette: true, slash: { name: "antigravity" },
         run: () => {
           void resume(context).catch(() => context.ui.toast.show({ message: "Could not list Antigravity sessions.", variant: "error" }))
         },

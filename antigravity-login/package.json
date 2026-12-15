@@ -1,8 +1,8 @@
 {
   "name": "@anup2k13/antigravity-login",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
-  "description": "Run Antigravity CLI sessions from OpenCode via ACP.",
+  "description": "Google Antigravity models in OpenCode, with your own Google sign-in and OpenCode's permission prompts.",
   "author": "anup2k13",
   "license": "MIT",
   "repository": {
@@ -17,7 +17,7 @@
   "engines": { "opencode": ">=2.5.1" },
   "publishConfig": { "access": "public" },
   "scripts": {
-    "login": "agy acp --login",
+    "login": "agy login",
     "test": "bun test",
     "test:opencode": "bun test/opencode.integration.ts",
     "typecheck": "tsc --noEmit"

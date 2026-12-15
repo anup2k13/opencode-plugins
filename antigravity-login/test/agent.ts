@@ -7,10 +7,16 @@ if (process.argv.includes("models")) {
 }
 const sessionId = "saved-thread"
 const send = (data: object) => console.log(JSON.stringify({ jsonrpc: "2.0", ...data }))
-const text = (value: string) => send({
-  method: "session/update",
-  params: { sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: value } } },
+const notify = (update: object) => send({ method: "session/update", params: { sessionId, update } })
+const text = (value: string) => notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: value } })
+const permission = (toolCall: object, options: object[]) => send({
+  id: "approve", method: "session/request_permission", params: { sessionId, toolCall, options },
 })
+const standard = [
+  { optionId: "always", kind: "allow_always", name: "Always" },
+  { optionId: "once", kind: "allow_once", name: "Once" },
+  { optionId: "deny", kind: "reject_once", name: "Deny" },
+]
 let promptId: number | undefined
 let resumed = false
 let model: string | undefined
@@ -20,13 +26,14 @@ let count = 0
 for await (const line of createInterface({ input: process.stdin })) {
   const { method, params, id, result } = JSON.parse(line)
   const reply = (result: object) => send({ id, result })
-  if (method === "initialize") reply({ protocolVersion: 1, agentCapabilities: {} })
+  if (method === "initialize") reply({ protocolVersion: 1, agentCapabilities: {}, agentInfo: { name: "mock", version: "1.5.31" } })
   else if (method === "authenticate" && params.methodId === "oauth-personal") reply({})
+  else if (method === "authenticate") send({ id, error: { code: -32000, message: "You are not logged into Antigravity." } })
   else if (method === "session/new") {
-    reply({ sessionId })
-    send({ method: "session/update", params: { sessionId, update: {
-      sessionUpdate: "available_commands_update", availableCommands: [{ name: "compact", description: "Compact" }],
-    } } })
+    reply({ sessionId, _meta: { antigravity: { tier: { name: "Mock Plan" } } } })
+    notify({ sessionUpdate: "available_commands_update", availableCommands: [
+      { name: "compact", description: "Compact" }, { name: "goal", description: "Set a goal", input: { hint: "objective" } },
+    ] })
   }
   else if (method === "session/resume" && params.sessionId === "missing") {
     send({ id, error: { code: -32002, message: "Session not found" } })
@@ -45,19 +52,44 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply({ configOptions: [] })
   }
   else if (method === "session/prompt") {
+    const input = params.prompt[0].text
+    if (promptId !== undefined && input !== "/compact") {
+      // A second prompt during a turn is guidance: the first prompt ends and this one finishes the turn.
+      send({ id: promptId, result: { stopReason: "end_turn" } })
+      text(`steered:${input}`)
+      promptId = undefined
+      reply({ stopReason: "end_turn" })
+      continue
+    }
     promptId = id
     count++
-    const input = params.prompt[0].text
+    const done = (extra: object = {}) => { send({ id: promptId, result: { stopReason: "end_turn", ...extra } }); promptId = undefined }
     if (input === "settings" || input === "/compact") {
-      text(`${count}:${input}:${mode}:${effort}:${process.argv.includes("--dangerously-skip-permissions")}`)
-      reply({ stopReason: "end_turn" })
+      text(`${count}:${input}:${mode}:${effort}`)
+      done()
       continue
     }
     if (input === "activity") {
       for (const update of [
-        { sessionUpdate: "tool_call", toolCallId: "read", title: "Read example.ts" },
+        { sessionUpdate: "tool_call", toolCallId: "read", title: "Read example.ts", kind: "read", locations: [{ path: `${process.cwd()}/src/example.ts` }] },
         { sessionUpdate: "tool_call_update", toolCallId: "read", status: "completed" },
-      ]) send({ method: "session/update", params: { sessionId, update } })
+        { sessionUpdate: "usage_update", used: 1200, size: 1048576 },
+        { sessionUpdate: "session_info_update", title: "Agent title" },
+      ]) notify(update)
+      text("looked")
+      done()
+      continue
+    }
+    if (input === "silent") {
+      await Bun.sleep(400)
+      text("done")
+      done()
+      continue
+    }
+    if (input === "quota") {
+      send({ id, error: { code: -32603, message: "Internal error", data: "RESOURCE_EXHAUSTED: quota exceeded. Resets in 2h 5m" } })
+      promptId = undefined
+      continue
     }
     if (input === "question") {
       send({ id: "query", method: "elicitation/create", params: {
@@ -68,28 +100,36 @@ for await (const line of createInterface({ input: process.stdin })) {
       } })
       continue
     }
+    if (input === "interaction") {
+      permission({ toolCallId: "interaction_1", title: "Continue with the migration?" }, [
+        { optionId: "yes", kind: "allow_once", name: "Yes, migrate" }, { optionId: "no", kind: "reject_once", name: "No" },
+      ])
+      continue
+    }
     text(`${model}:${resumed ? "resumed" : "new"}`)
-    if (params.prompt[0].text === "wait") continue
-    send({
-      id: "approve", method: "session/request_permission",
-      params: {
-        sessionId, toolCall: { toolCallId: "call", title: "Edit file", kind: "edit", rawInput: { path: "example.ts" } },
-        options: [
-          { optionId: "always", kind: "allow_always", name: "Always" },
-          { optionId: "once", kind: "allow_once", name: "Once" },
-          { optionId: "deny", kind: "reject_once", name: "Deny" },
-        ],
-      },
-    })
+    if (input === "wait") continue
+    if (input === "fetch") {
+      permission({ toolCallId: "web", title: "Fetch", kind: "fetch", rawInput: { Url: "https://example.com/a" } }, standard)
+      continue
+    }
+    if (input === "command") {
+      permission({ toolCallId: "cmd", title: "Run command", kind: "execute",
+        rawInput: { CommandLine: "git status -sb && ls -la", WaitMsBeforeAsync: 5000, toolSummary: "Check" } }, standard)
+      continue
+    }
+    permission({ toolCallId: "call", title: "Edit file", kind: "edit", locations: [{ path: `${process.cwd()}/example.ts` }] }, standard)
   } else if (id === "query") {
-    text(result.content?.choice || result.action)
-    send({ id: promptId, result: { stopReason: "end_turn" } })
+    // A cancelled question waits for session/cancel, like the real agent.
+    if (result.action !== "cancel") { text(result.content?.choice); send({ id: promptId, result: { stopReason: "end_turn" } }); promptId = undefined }
   } else if (id === "approve") {
-    text(result.outcome.optionId ?? result.outcome.outcome)
+    if (result.outcome.outcome === "cancelled" || promptId === undefined) continue
+    text(result.outcome.optionId)
     send({ id: promptId, result: { stopReason: "end_turn", usage: {
       inputTokens: 2441, cachedReadTokens: 8835, outputTokens: 13, thoughtTokens: 11, totalTokens: 11289,
     } } })
+    promptId = undefined
   } else if (method === "session/cancel") {
-    send({ id: promptId, result: { stopReason: "cancelled" } })
-  } else send({ id, error: { code: -32601, message: "Unexpected request" } })
+    if (promptId !== undefined) send({ id: promptId, result: { stopReason: "cancelled" } })
+    promptId = undefined
+  } else if (method) send({ id, error: { code: -32601, message: "Unexpected request" } })
 }

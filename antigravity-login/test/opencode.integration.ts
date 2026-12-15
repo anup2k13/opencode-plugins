@@ -1,4 +1,4 @@
-// Opt-in end-to-end check: isolated OpenCode server, local fake ACP executable.
+// Opt-in end-to-end check: isolated OpenCode server, local fake agent executable.
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
@@ -23,8 +23,8 @@ const start = async () => {
     process.kill()
     throw new Error("Expected OpenCode server URL on stdout")
   }
-  async function api(path: string, data?: object) {
-    const response = await fetch(url + "/api/session" + path, {
+  async function call(path: string, data?: object) {
+    const response = await fetch(url + "/api" + path, {
       method: data ? "POST" : "GET", headers: { authorization, "content-type": "application/json" },
       body: data && JSON.stringify(data), signal: AbortSignal.timeout(20000),
     })
@@ -32,7 +32,7 @@ const start = async () => {
     assert(response.ok, text)
     return text ? JSON.parse(text).data : undefined
   }
-  return { api, async stop() { process.kill(); await process.exited } }
+  return { call, api: (path: string, data?: object) => call("/session" + path, data), async stop() { process.kill(); await process.exited } }
 }
 
 async function until<T>(read: () => Promise<T | undefined>) {
@@ -46,18 +46,26 @@ async function until<T>(read: () => Promise<T | undefined>) {
 
 let server: Awaited<ReturnType<typeof start>> | undefined
 try {
-  await writeFile(binary, `#!/bin/sh\nexec "${process.execPath}" "${import.meta.dir}/agent.ts" "$@"\n`, { mode: 0o700 })
+  await writeFile(binary, `#!/bin/sh\nBUN_BE_BUN=1 exec "${process.execPath}" "${import.meta.dir}/agent.ts" "$@"\n`, { mode: 0o700 })
   await writeFile(join(directory, "opencode.json"), JSON.stringify({
     plugins: [{ package: resolve(import.meta.dir, ".."), options: { binary } }],
+    permissions: [
+      { action: "shell", resource: "*", effect: "ask" }, { action: "edit", resource: "*", effect: "ask" },
+      { action: "webfetch", resource: "*", effect: "deny" },
+    ],
   }))
   server = await start()
   const parent = await server.api("", { location: { directory }, model: { providerID: "antigravity", id: "example-low" } })
   const path = "/" + parent.id
   const api = (suffix: string, body?: object) => server!.api(path + suffix, body)
-  async function select(choice: string) {
-    const form = await until(async () => (await api("/form"))[0])
-    assert(form.fields[0].options.some((o: { value: string }) => o.value === choice))
-    await api(`/form/${form.id}/reply`, { answer: { choice } })
+  /** Answers OpenCode's own permission prompt, the one every client already renders. */
+  async function permit(decision: "once" | "always" | "reject", expect?: { action: string; resources: string[] }) {
+    const request = await until(async () => (await api("/permission"))[0])
+    if (expect) {
+      assert.equal(request.action, expect.action)
+      assert.deepEqual(request.resources, expect.resources)
+    }
+    await api(`/permission/${request.id}/reply`, { decision })
   }
   let last = ""
   async function completed() {
@@ -65,26 +73,78 @@ try {
       const list = await api("/message")
       if (list[0]?.type !== "idle" || list[0].id === last) return
       last = list[0].id
-      assert.equal(list[0].outcome, "succeeded")
+      assert.equal(list[0].outcome, "succeeded", JSON.stringify(list[0]))
       return list[1]
     })
   }
-  await Promise.all([api("/command", { name: "agy-mode", text: "" }), select("auto")])
-  await api("/prompt", { text: "activity" })
-  await select("always")
-  const first = await completed()
-  assert.equal(first.content[0].type, "reasoning")
-  assert.equal(first.content[1].text, "example-low:newalways")
+  const text = (message: { content: { type: string; text?: string }[] }) =>
+    message.content.filter(p => p.type === "text").map(p => p.text).join("")
+
+  // Approvals arrive as native OpenCode permission requests with the agent's real command.
+  await api("/prompt", { text: "command" })
+  await permit("always", { action: "shell", resources: ["git status -sb", "ls -la"] })
+  assert.equal(text(await completed()), "example-low:newonce")
+  // "Always allow" is remembered by OpenCode, so the same command runs without asking.
+  await api("/prompt", { text: "command" })
+  assert.equal(text(await completed()), "example-low:newonce")
+  assert.equal((await api("/permission")).length, 0)
+
+  // A plain rejection ends the turn without an error.
+  await api("/prompt", { text: "hello" })
+  await permit("reject", { action: "edit", resources: ["example.ts"] })
+  const rejected = await completed()
+  assert.equal(text(rejected), "example-low:new")
+  // Rejection feedback reaches the agent as guidance and the turn continues.
+  await api("/prompt", { text: "hello" })
+  const pending = await until(async () => (await api("/permission"))[0])
+  await api(`/permission/${pending.id}/reply`, { decision: "reject", message: "edit the other file" })
+  assert.equal(text(await completed()), "example-low:newsteered:edit the other file")
+  // A configured deny is enforced without a prompt; the agent is told and carries on.
+  await api("/prompt", { text: "fetch" })
+  assert.equal(text(await completed()), "example-low:newdeny")
+
+  // Questions become part of the conversation; nothing waits on an invisible form.
   await api("/prompt", { text: "question" })
-  await select("dev")
-  assert.equal((await completed()).content[0].text, "dev")
+  assert.match(text(await completed()), /\*\*Which environment\?\*\*\n\n1\. dev\n2\. test/)
+  assert.equal((await api("/form")).length, 0)
+
+  // Activity, the agent's title and its context window.
+  await api("/prompt", { text: "activity" })
+  const activity = await completed()
+  assert.equal(activity.content[0].type, "reasoning")
+  assert.match(activity.content[0].text, /Read src\/example\.ts/)
+  await until(async () => (await server!.api(path)).title === "Agent title" || undefined)
+  const models = await until(async () => {
+    const list = await server!.call("/model")
+    const model = (Array.isArray(list) ? list : list?.models ?? Object.values(list ?? {}).flat())
+      .find((m: { providerID?: string; id?: string }) => m.providerID === "antigravity" && m.id === "example-low")
+    return model?.limit?.context === 1048576 ? model : undefined
+  })
+  assert.equal(models.limit.context, 1048576)
+
+  // Guidance typed while the agent works reaches it immediately and is not sent twice.
+  await api("/prompt", { text: "wait" })
+  await Bun.sleep(1500)
+  await api("/prompt", { text: "use tabs", delivery: "steer" })
+  await completed()
+  const after = await api("/message")
+  // Like a native step boundary: partial reply, the person's message, then the same turn continuing.
+  const recent = after.slice(0, 5).map((m: { type: string; text?: string; content?: { type: string; text?: string }[] }) =>
+    m.type === "user" ? `user:${m.text}` : m.type === "assistant" ? `assistant:${text(m as never)}` : m.type)
+  assert.deepEqual(recent.filter((r: string) => r !== "idle"), ["assistant:steered:use tabs", "user:use tabs", "assistant:example-low:new", "user:wait"])
+  assert(!after.some((m: { type: string; content?: unknown[] }) => m.type === "assistant" && !text(m as never) && !(m.content ?? []).length), "no empty replies")
+
+  // Native commands from the agent are registered as OpenCode commands.
+  const commands = await server!.call("/command?" + new URLSearchParams({ directory }))
+  assert((commands as { name: string }[]).some(c => c.name === "goal"), JSON.stringify(commands).slice(0, 300))
+
   await api("/compact", {})
   assert.equal((await completed()).status, "completed")
   await server.stop()
   server = await start()
   await api("/prompt", { text: "continue" })
-  await select("once")
-  assert.equal((await completed()).content[0].text, "example-low:resumedonce")
+  await permit("once")
+  assert.equal(text(await completed()), "example-low:resumedonce")
   const child = await server.api("", { parentID: parent.id, agent: "antigravity-example-low" })
   await server.api(`/${child.id}/prompt`, { text: "settings" })
   const reply = await until(async () => {
@@ -92,8 +152,8 @@ try {
     if (list[0]?.type === "idle") return list[1]
   })
   assert.equal(reply.model.id, "example-low")
-  assert.equal(reply.content[0].text, "1:settings:default::false")
-  console.log("OpenCode: approvals, questions, activity, compaction, restart, resume and subagent isolation passed.")
+  assert.match(reply.content[0].text, /^1:settings:default:/)
+  console.log("OpenCode: native permissions, always-allow, rejection, questions, activity, titles, context, steering, commands, compaction, restart, resume and subagents passed.")
 } finally {
   await server?.stop()
   await rm(directory, { recursive: true, force: true })

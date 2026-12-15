@@ -8,9 +8,9 @@ export const PLUGINS = [
     key: "antigravity-login",
     pkg: "@anup2k13/antigravity-login",
     title: "Antigravity login",
-    summary: "Run and resume Antigravity CLI conversations from OpenCode's model picker",
+    summary: "Google Antigravity models in OpenCode, with your own Google sign-in",
     opencode: "2.5.1",
-    note: "Needs Antigravity CLI 1.5.1+. Sign in once with: agy acp --login",
+    note: "Needs Antigravity 1.5.1+ installed. Sign in once with: agy login",
   },
   {
     key: "opencode-tui-voice-input",

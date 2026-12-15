@@ -1,29 +1,17 @@
 # antigravity-login
 
-Pick **Antigravity CLI** in OpenCode to run a conversation through Google's `agy acp` agent. Each person signs in with their own Google account. Model availability and usage limits come from that account.
+Use Google Antigravity models in OpenCode like any other model. Pick one in `/models` and work as usual: replies stream into the transcript, tool activity shows in the thinking view, and approvals use OpenCode's own permission prompt. Each person signs in with their own Google account, which determines the available models and usage limits.
 
-Requires OpenCode **2.5.1+** and [Antigravity CLI](https://antigravity.google/docs/getting-started) **1.5.1+** with ACP session resume. A source install also needs [Bun](https://bun.sh). Tested on macOS with `agy` 1.5.25 and 1.5.31.
-
-## Google Antigravity Terms of Service
-
-**Based on our December 15, 2026 review, this plugin’s ACP integration complies with Section 6 of the [Google Antigravity Additional Terms of Service](https://antigravity.google/terms/).** Google expressly permits third-party interfaces to run the unmodified Antigravity agent through supported interfaces such as [ACP](https://antigravity.google/docs/ide/extensions/acp/).
-
-OpenCode displays the conversation and permission requests. The official `agy acp` process handles Google authentication, runs the agent, and executes its tools. The plugin does not extract OAuth tokens, bypass the runtime, or expose a raw model proxy.
-
-Each user must sign in with their own account. Do not share, pool, or resell individual account access. See [Google’s FAQ](https://antigravity.google/docs/faq/) for the permitted uses and restrictions.
-
-This is an independent community plugin. The assessment is ours, not a certification or endorsement by Google.
+Requires OpenCode **2.5.1+** and [Google Antigravity](https://antigravity.google/download) **1.5.1+** on the machine running the OpenCode server. A source install also needs [Bun](https://bun.sh). Tested on macOS with Antigravity 1.5.25 and 1.5.31.
 
 ## Install
 
-1. Install Antigravity CLI on the machine running the OpenCode server. Sign in and check your models:
+1. Install Antigravity, sign in, and check your models:
 
    ```sh
-   agy acp --login
+   agy login
    agy models
    ```
-
-   If `agy models` already lists your models, skip sign-in.
 
 2. Add the plugin to your global OpenCode config:
 
@@ -31,19 +19,15 @@ This is an independent community plugin. The assessment is ours, not a certifica
    opencode plugin add @anup2k13/antigravity-login@latest
    ```
 
-   To pick it alongside the other plugins in this repository, run `npx @anup2k13/opencode-plugins`. To use it in one project only, add `"@anup2k13/antigravity-login@latest"` to `plugins` in that project's `opencode.json` instead.
+   To pick it alongside the other plugins in this repository, run `npx @anup2k13/opencode-plugins`. To use it in one project only, add `"@anup2k13/antigravity-login@latest"` to `plugins` in that project's `opencode.json`.
 
-3. To run from a source checkout instead, clone the repository, run `bun install --frozen-lockfile` in `opencode-plugins/antigravity-login`, and add that folder's absolute path to `plugins`.
+3. Use `/reload`, open `/models`, and choose an **Antigravity** model. From a terminal, run `opencode models` and use an `antigravity/…` ID:
 
-4. Use `/reload`, open `/models`, and choose an **Antigravity CLI** model. Send a prompt, then continue in the same OpenCode session. To start a separate conversation use `/new`.
+   ```sh
+   opencode run -m antigravity/MODEL_ID "Summarize this repository"
+   ```
 
-For the terminal, run `opencode models` and copy an `antigravity/…` ID:
-
-```sh
-opencode run -m antigravity/MODEL_ID "Summarize this repository"
-```
-
-If OpenCode can't find `agy`, replace the string in `plugins` with an object:
+If OpenCode can't find Antigravity, set its path:
 
 ```json
 {
@@ -52,66 +36,82 @@ If OpenCode can't find `agy`, replace the string in `plugins` with an object:
 }
 ```
 
-## Resume a conversation
+## How it works in OpenCode
 
-Run **`/agy-resume`** in the OpenCode TUI to search non-archived Antigravity sessions in the current directory, or reopen the conversation in OpenCode's regular session picker. Send another message to reconnect to the same Antigravity thread, including after OpenCode exits or the idle process closes. From a terminal in the same project:
+- **Permissions.** When Antigravity wants to run a command, edit a file, read outside the project or fetch a URL, the plugin asks OpenCode exactly as OpenCode's own tools do: `shell` with the command (each part of `a && b` separately), `edit` and `read` with paths relative to the project, `external_directory` for paths outside it, and `webfetch` with the URL. Your [permission rules](https://opencode.ai/docs/permissions), saved **Allow always** approvals and `--auto` apply unchanged. Other tools use the `antigravity` action with the tool's title as the resource.
+- **OpenCode allows everything by default.** To be asked before commands or edits, add rules such as:
 
-```sh
-opencode session list
-opencode run --session SESSION_ID "Continue where we left off"
-```
+  ```json
+  {
+    "permissions": [
+      { "action": "shell", "resource": "*", "effect": "ask" },
+      { "action": "shell", "resource": "git status *", "effect": "allow" },
+      { "action": "edit", "resource": "*", "effect": "ask" }
+    ]
+  }
+  ```
 
-Use the **OpenCode** ID from the list. `/new` starts independently. If the CLI explicitly reports that its thread no longer exists, the plugin starts a replacement with the available OpenCode text history and tells you. Other errors do not cause an automatic prompt retry.
+  **Allow always** is saved by OpenCode for the project and never changes Antigravity's own settings. **Reject** stops the turn, like rejecting a built-in tool. Rejecting with feedback sends your feedback to Antigravity and lets it continue. Antigravity's own permission settings can still allow some actions without asking. Set `permissionMode` to choose its native mode.
+- **Questions.** When Antigravity asks you something, the question and its options appear as a message and the turn ends. Reply in your next message.
+- **Guidance while it works.** Send a message while Antigravity is working and it arrives in the same turn, the way OpenCode delivers guidance between steps: the reply so far, your message, then Antigravity continuing with it. The message reaches Antigravity once. While an approval is waiting, the message is delivered after the turn.
+- **Titles, context and usage.** New conversations get a title from your first message, then Antigravity's own title unless you renamed the conversation. The context window comes from Antigravity after your first conversation, so OpenCode's context meter and automatic compaction use the real size. Each turn reports token usage, including cached and reasoning tokens.
+- **Antigravity commands.** Commands Antigravity offers, such as `/goal <objective>` and `/schedule`, appear in OpenCode's `/` menu after your first conversation. Commands OpenCode already uses, such as `/compact`, keep their OpenCode meaning.
+- **Compaction.** `/compact` compacts Antigravity's own history and adds a short excerpt for forks and model switches.
+- **Resume.** Reopen a conversation from OpenCode's session list, or run **`/antigravity`** to search only Antigravity conversations in the current directory. The next message continues the same Antigravity conversation, even after OpenCode restarts. If Antigravity no longer has that conversation, the plugin continues from the OpenCode transcript and says so.
+- **Stop.** Stop interrupts the turn. A turn that is silent for 15 minutes without a pending approval ends with an explanation. Long waits for your approval don't time out.
+- **Plan agent.** OpenCode's Plan and Explore agents, and agents that deny all edits, run Antigravity in its planning mode. OpenCode's permission rules still apply.
 
-## Permissions and commands
+Errors are explained in plain language: not signed in, account verification needed, model not in your plan, usage limit reached (with the reset time when Antigravity reports one), and network problems.
 
-Run **`/agy-mode`** in the conversation to change the next turn's permissions. Your choice is saved for that OpenCode session.
+## Subagents
 
-| Mode | Behavior |
-| --- | --- |
-| Default | Follow the CLI's permission settings. |
-| Accept edits | Let the CLI approve workspace edits. |
-| Auto | Let the CLI handle edits and safe commands, asking about riskier operations. |
-| Plan | Use the CLI's planning mode and decline tool permission requests. |
-| Turbo | Start `agy acp --dangerously-skip-permissions`. Commands and edits can run without asking. Use only in a disposable or sandboxed environment. |
+From a parent agent, ask: **"Use the antigravity subagent to review the latest change."** To choose a model, use `antigravity-<model-id>`, for example `antigravity-gemini-4-hydrogen-medium`. Each child has its own conversation and follows its own OpenCode permissions. Set `options.subagentModel` to pick the default model for `antigravity`, or `options.subagents` to `false` to disable registration. Existing agents with the same names take precedence.
 
-The CLI determines which native modes and approval options are available. When offered, **Allow always** sends the CLI's exact approval choice. Review its description and scope before selecting it. CLI rules may outlive the conversation. OpenCode's Plan agent takes precedence over the selected mode. A CLI action that runs without requesting permission does not pass through OpenCode's tool permissions.
+## Options
 
-- `/agy-status` shows the session settings and commands reported by the CLI after a turn.
-- `/agy goal <objective>` sends `/goal <objective>` to the selected Antigravity session. Use `/agy <command>` for other CLI commands.
-- `/agy-steer <guidance>` sends guidance during an active prompt. Stop interrupts the active turn.
-- `/compact` records an OpenCode checkpoint and requests native compaction when advertised by the CLI. The OpenCode checkpoint includes a bounded excerpt of recent text; the CLI keeps its own conversation state.
+| Option | Values | Default |
+| --- | --- | --- |
+| `binary` | Path to Antigravity | `agy` on `PATH`, `~/.local/bin/agy`, or `%LOCALAPPDATA%\agy\bin\agy.exe` |
+| `permissionMode` | `default`, `accept-edits`, `auto`, `plan`: Antigravity's native mode. Requests it still sends go through OpenCode's rules. | `default` |
+| `authMethod` | `oauth-personal`, `oauth-business`, `gemini-api-key`, `agent-platform` when your Antigravity offers it. Configure credentials in Antigravity or its environment. | `oauth-personal` |
+| `systemAppend` | Extra instructions for new conversations, when Antigravity supports them | none |
+| `mcpServers` | Extra ACP MCP server definitions. Avoid duplicating servers from your Antigravity profile. | none |
+| `subagents`, `subagentModel` | See [Subagents](#subagents) | enabled, first model |
 
-## Use as an OpenCode subagent
+## Google Antigravity Terms of Service
 
-From a parent agent with the OpenCode `subagent` tool, ask: **“Use the antigravity subagent to review the latest change.”** To choose a specific model, use `antigravity-<model-id>`, for example `antigravity-gemini-4-hydrogen-medium` when that model is available. Each child gets its own conversation. An Antigravity parent uses the CLI's own tools, not OpenCode's `subagent` tool.
+Section 6 of the [Google Antigravity Additional Terms](https://antigravity.google/terms/) allows running the unmodified Antigravity agent behind a third-party interface through supported interfaces such as the [Agent Client Protocol](https://antigravity.google/docs/ide/extensions/acp/). It forbids using Antigravity credentials outside its runtime, modifying or bypassing the runtime, using it as a raw model proxy for another agent loop or inference backend, and sharing, pooling or reselling one person's entitlement. This plugin is built around those rules:
 
-Set `options.subagentModel` to a model ID from `agy models` to choose the default for `antigravity`. Otherwise the first listed model is used. Set `options.subagents` to `false` to disable registration. Existing agents with the same names take precedence.
+- It starts the official `agy acp` process, which signs in, runs the agent and executes its tools. The plugin never reads, copies or forwards tokens and runs no proxy server.
+- OpenCode sends only your messages and attachments. OpenCode's system prompt and tool definitions are not forwarded, and Antigravity's own tools do the work.
+- OpenCode's helper requests to the model, such as title generation, summaries and `generate` calls, are refused rather than served by Antigravity. Titles come from your first message or from Antigravity's own conversation title.
+- The plugin identifies itself to Antigravity as OpenCode. It does not disable telemetry or change Antigravity's data settings.
+- Approvals go through OpenCode, so you supervise what the agent does. You remain responsible for its actions under section 4.
 
-## Plugin options
+Your part:
 
-To use Auto for new sessions, set the plugin entry to:
+- Sign in with your own account. Don't share your sign-in or expose an OpenCode server running this plugin to other people, because that shares your entitlement.
+- Google records your interactions with Antigravity and may use them to improve its products, including human review, unless your plan or settings say otherwise (sections 3 and 5). Some third-party models require telemetry and have their own terms (sections 5 and 8). Don't send confidential data you don't want Google to process.
 
-```json
-{
-  "package": "@anup2k13/antigravity-login@latest",
-  "options": { "permissionMode": "auto" }
-}
-```
+This is an independent community plugin, not certified or endorsed by Google. Our reading of the terms is not legal advice. Check the current terms and [FAQ](https://antigravity.google/docs/faq/) yourself.
 
-`permissionMode` accepts `default`, `accept-edits`, `auto`, or `plan`. Turbo is only available through the session picker. `authMethod` selects `oauth-personal` (default), `oauth-business`, `gemini-api-key`, or `agent-platform` when supported by your CLI. Configure credentials through the CLI or its environment. Model discovery uses the current `agy models` profile. `systemAppend` adds instructions to new threads on compatible runtimes. `mcpServers` can supply extra ACP server definitions; avoid duplicating servers in the CLI profile.
+## Upgrading from 0.2
+
+- Approvals now use OpenCode's permission prompt and rules instead of a separate form. If you relied on being asked, add `ask` rules as shown above, because OpenCode allows everything by default.
+- `/agy-mode` and Turbo were removed. Use OpenCode's permission rules, `--auto` or the `permissionMode` option.
+- `/agy-steer` was removed. Send a message while Antigravity works.
+- `/agy <command>` was replaced by Antigravity's own commands in the `/` menu. `/agy-status` was removed.
+- `/agy-resume` is now `/antigravity`.
 
 ## What runs where
 
-- The plugin reads `agy models` at load time. If discovery fails, it offers **Antigravity (CLI default)**. Verify `agy models` and use `/reload` after signing in or changing accounts.
-- OpenCode streams replies as Markdown and shows activity separately in its thinking view. The plugin reuses one `agy acp` process per active conversation for up to 30 idle minutes. Stop sends `session/cancel`.
-- The CLI owns credentials, conversation history, tools, workspace instructions and MCP configuration. The plugin stores the ACP thread ID in OpenCode plugin storage. It doesn't copy tokens or start a proxy server.
-- Use a dedicated OpenCode conversation for each Antigravity thread. On resume only new user messages are sent; edits to earlier history and turns with another provider aren't synchronized. A fork starts a new thread with the preceding text conversation.
-- Text, inline images and PDF attachments are supported by the bridge. Images are limited to 10 MiB each and attachments to 50 MiB total. OpenCode auxiliary generation is unsupported. Activity after a turn ends is not streamed to the transcript.
-- Completed turns forward the optional `session/prompt` response's `usage` counts to OpenCode, including cache and reasoning details. These are per-turn counts, not the context window size. Old turns and CLI versions that omit usage cannot be backfilled. [opencode-usage-limits](https://github.com/anup2k13/opencode-plugins/tree/main/opencode-usage-limits) uses these counts to estimate API value, not subscription charges.
-- This uses the unmodified `agy acp` interface described in [Google's Antigravity terms, section 6](https://antigravity.google/terms). No direct Google API access or credential extraction is needed.
+- The plugin reads `agy models` when OpenCode loads. If that fails, it offers **Antigravity (default model)**. Run `/reload` after signing in or changing accounts.
+- One Antigravity process serves each active conversation and closes after 30 idle minutes. Automatic updates are paused while it runs.
+- Antigravity owns sign-in, conversation history, tools, skills, rules and MCP configuration. The plugin stores each conversation's Antigravity ID, learned context sizes and the command list in OpenCode plugin storage.
+- On resume only new messages are sent. Edits to earlier messages and turns with another provider aren't synchronized. A fork starts a new Antigravity conversation with the earlier text.
+- Text, images (up to 10 MiB each) and PDFs are supported, up to 50 MiB per message.
 
-## Development and distribution
+## Development
 
 ```sh
 bun install --frozen-lockfile
@@ -121,6 +121,6 @@ bun run test:opencode
 bun pm pack
 ```
 
-The tests use a local mock ACP process and don't require Google credentials. The optional `test:opencode` check requires OpenCode on PATH and a POSIX shell. It creates an isolated project and verifies permissions, compaction, restart, resume and subagent isolation. The package contains the plugin source, manifest, README and license. The npm package is `@anup2k13/antigravity-login`. To share without npm, distribute the `.tgz` or link to this directory on GitHub. For a tarball install, extract it, run `bun install --production` inside `package/`, and point `plugins` at that directory.
+The tests use a local mock agent and need no Google account. `test:opencode` needs OpenCode on `PATH` and a POSIX shell. It starts an isolated OpenCode server and checks native permission prompts, **Allow always**, rejection, questions, activity, titles, the context window, guidance during a turn, commands, compaction, restart, resume and subagents.
 
-References: [OpenCode server plugins](https://opencode.ai/docs/build/plugins/server), [ACP protocol](https://agentclientprotocol.com/protocol/overview), [Google’s Antigravity ACP guide](https://antigravity.google/docs/ide/extensions/acp/). This plugin uses your existing CLI profile.
+References: [OpenCode server plugins](https://opencode.ai/docs/build/plugins/server), [OpenCode permissions](https://opencode.ai/docs/permissions), [ACP](https://agentclientprotocol.com/protocol/overview), [Antigravity ACP guide](https://antigravity.google/docs/ide/extensions/acp/).

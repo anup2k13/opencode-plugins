@@ -31,10 +31,10 @@ export async function readAntigravityUsage(binary?: string): Promise<UsageReport
       stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 15_000,
     })
   } catch {
-    return report("error", "Cannot start agy. Install Antigravity CLI or set antigravityBinary.")
+    return report("error", "Antigravity isn't installed on this computer, or the antigravityBinary option is wrong.")
   }
   const [status, text] = await Promise.all([proc.exited, new Response(proc.stdout).text()])
-  if (status !== 0) throw new Error("Run `agy usage --json` and check your Antigravity CLI login")
+  if (status !== 0) throw new Error("Couldn't read Antigravity usage. Check your sign-in with `agy login`.")
   try {
     return parseAntigravityUsage(JSON.parse(text))
   } catch {
