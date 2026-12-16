@@ -22,8 +22,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # antigravity-login runs on macOS until Linux turns stop hanging: https://github.com/anup2k13/opencode-plugins/issues/3
-          - { package: antigravity-login, os: macos-latest }
+          # acp.test.ts can hang on a Bun MessagePort bug and runs in the non-blocking job below:
+          # https://github.com/anup2k13/opencode-plugins/issues/3
+          - { package: antigravity-login, os: ubuntu-latest, tests: test/server.test.ts test/tui.test.ts }
           - { package: opencode-copilot-fusion, os: ubuntu-latest }
           - { package: opencode-tui-voice-input, os: ubuntu-latest }
           - { package: opencode-usage-limits, os: ubuntu-latest }
@@ -39,13 +40,15 @@ jobs:
           bun-version: 1.4.4 # the Bun inside OpenCode 2.5.1; plugins run on it
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
-      - run: bun test
+      - run: bun test $TESTS
+        env:
+          TESTS: ${{ matrix.tests }}
       - name: Check package contents
         run: node ../.github/scripts/check-pack.mjs
 
   # Not required: tracks https://github.com/anup2k13/opencode-plugins/issues/3 and turns green once it's fixed.
   antigravity-linux:
-    name: antigravity-login (ubuntu-latest, known issue #3)
+    name: antigravity-login acp tests (known issue #3)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
@@ -60,7 +63,7 @@ jobs:
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
-      - run: bun test
+      - run: bun test test/acp.test.ts
 
   installer:
     name: opencode-plugins (Node ${{ matrix.node }})
