@@ -1,0 +1,30 @@
+version: 2
+updates:
+  - package-ecosystem: bun
+    directories:
+      - /antigravity-login
+      - /opencode-copilot-fusion
+      - /opencode-tui-voice-input
+      - /opencode-usage-limits
+    schedule:
+      interval: weekly
+    # Let new releases settle before proposing them.
+    cooldown:
+      default-days: 7
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: deps
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci

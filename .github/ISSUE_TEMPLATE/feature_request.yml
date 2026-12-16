@@ -1,0 +1,28 @@
+name: Feature request
+description: Suggest an improvement to one of the plugins, or a new one.
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: package
+    attributes:
+      label: Plugin
+      options:
+        - antigravity-login
+        - opencode-tui-voice-input
+        - opencode-usage-limits
+        - opencode-copilot-fusion
+        - opencode-plugins (installer)
+        - A new plugin
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you're trying to do
+      description: The problem or workflow, rather than a specific solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
