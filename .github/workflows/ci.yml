@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plugin:
+    name: ${{ matrix.package }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # acp.test.ts can hang on a Bun MessagePort bug and runs in the non-blocking job below:
+          # https://github.com/anup2k13/opencode-plugins/issues/3
+          - { package: antigravity-login, os: ubuntu-latest, tests: test/server.test.ts test/tui.test.ts }
+          - { package: opencode-copilot-fusion, os: ubuntu-latest }
+          - { package: opencode-tui-voice-input, os: ubuntu-latest }
+          - { package: opencode-usage-limits, os: ubuntu-latest }
+    defaults:
+      run:
+        working-directory: ${{ matrix.package }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4 # the Bun inside OpenCode 2.5.1; plugins run on it
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun test $TESTS
+        env:
+          TESTS: ${{ matrix.tests }}
+      - name: Check package contents
+        run: node ../.github/scripts/check-pack.mjs
+
+  # Not required: tracks https://github.com/anup2k13/opencode-plugins/issues/3 and turns green once it's fixed.
+  antigravity-linux:
+    name: antigravity-login acp tests (known issue #3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: antigravity-login
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bun test test/acp.test.ts
+
+  installer:
+    name: opencode-plugins (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22, 24]
+    defaults:
+      run:
+        working-directory: opencode-plugins
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm test
+      - name: Check package contents
+        run: node ../.github/scripts/check-pack.mjs
+
+  # The single check that branch protection requires, so the matrix can change without updating the rules.
+  passed:
+    name: CI passed
+    if: always()
+    needs: [plugin, installer]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do [ "$result" = success ] || exit 1; done
