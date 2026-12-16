@@ -6,10 +6,10 @@ if (process.argv.includes("models")) {
   process.exit(0)
 }
 const sessionId = "saved-thread"
-import { appendFileSync } from "node:fs"
+import { appendFileSync, writeSync } from "node:fs"
 const trace = (s: string) => process.env.AGENT_TRACE && appendFileSync(process.env.AGENT_TRACE, `${new Date().toISOString().slice(11, 23)} ${process.pid} ${s}\n`)
 trace(`start ${process.argv.slice(2).join(" ")} (process age ${performance.now() | 0}ms)`)
-const send = (data: object) => { trace(`send ${JSON.stringify(data).slice(0, 80)}`); console.log(JSON.stringify({ jsonrpc: "2.0", ...data })) }
+const send = (data: object) => { trace(`send ${JSON.stringify(data).slice(0, 80)}`); writeSync(1, JSON.stringify({ jsonrpc: "2.0", ...data }) + "\n") }
 const notify = (update: object) => send({ method: "session/update", params: { sessionId, update } })
 const text = (value: string) => notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: value } })
 const permission = (toolCall: object, options: object[]) => send({
