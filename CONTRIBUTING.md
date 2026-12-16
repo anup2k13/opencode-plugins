@@ -19,7 +19,7 @@ To try a local change in OpenCode, point the `plugins` entry at the plugin folde
 
 ## Pull requests
 
-`main` is protected: every change goes through a pull request, and the **CI passed** check must succeed before it can merge. CI runs the tests and type checks of every plugin, the installer's tests on Node 20, 22 and 24, and checks that each npm package contains only its `files`. PRs are squash-merged, so the PR title becomes the commit message.
+`main` is protected: every change goes through a pull request, and the **CI passed** check must succeed before it can merge. CI runs the tests and type checks of every plugin on the Bun version inside OpenCode, the installer's tests on Node 20, 22 and 24, and checks that each npm package contains only its `files`. PRs are squash-merged, so the PR title becomes the commit message.
 
 ## Releasing
 

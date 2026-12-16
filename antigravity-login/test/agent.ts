@@ -6,10 +6,7 @@ if (process.argv.includes("models")) {
   process.exit(0)
 }
 const sessionId = "saved-thread"
-import { appendFileSync, writeSync } from "node:fs"
-const trace = (s: string) => process.env.AGENT_TRACE && appendFileSync(process.env.AGENT_TRACE, `${new Date().toISOString().slice(11, 23)} ${process.pid} ${s}\n`)
-trace(`start ${process.argv.slice(2).join(" ")} (process age ${performance.now() | 0}ms)`)
-const send = (data: object) => { trace(`send ${JSON.stringify(data).slice(0, 80)}`); writeSync(1, JSON.stringify({ jsonrpc: "2.0", ...data }) + "\n") }
+const send = (data: object) => console.log(JSON.stringify({ jsonrpc: "2.0", ...data }))
 const notify = (update: object) => send({ method: "session/update", params: { sessionId, update } })
 const text = (value: string) => notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: value } })
 const permission = (toolCall: object, options: object[]) => send({
@@ -27,7 +24,6 @@ let mode = ""
 let effort = ""
 let count = 0
 for await (const line of createInterface({ input: process.stdin })) {
-  trace(`recv ${line.slice(0, 80)}`)
   const { method, params, id, result } = JSON.parse(line)
   const reply = (result: object) => send({ id, result })
   if (method === "initialize") reply({ protocolVersion: 1, agentCapabilities: {}, agentInfo: { name: "mock", version: "1.5.31" } })

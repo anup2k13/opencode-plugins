@@ -35,7 +35,8 @@ jobs:
     name: ${{ matrix.package.tag }}
     needs: plan
     if: needs.plan.outputs.packages != '[]'
-    runs-on: ubuntu-latest
+    # antigravity-login's tests can hang on Linux: https://github.com/anup2k13/opencode-plugins/issues/3
+    runs-on: ${{ matrix.package.dir == 'antigravity-login' && 'macos-latest' || 'ubuntu-latest' }}
     timeout-minutes: 20
     environment:
       name: npm
