@@ -7,7 +7,7 @@ if (process.argv.includes("models")) {
 }
 const sessionId = "saved-thread"
 import { appendFileSync } from "node:fs"
-const trace = (s: string) => process.env.AGENT_TRACE && appendFileSync(process.env.AGENT_TRACE, `${performance.timeOrigin + performance.now() | 0} ${process.pid} ${s}\n`)
+const trace = (s: string) => process.env.AGENT_TRACE && appendFileSync(process.env.AGENT_TRACE, `${new Date().toISOString().slice(11, 23)} ${process.pid} ${s}\n`)
 trace(`start ${process.argv.slice(2).join(" ")} (process age ${performance.now() | 0}ms)`)
 const send = (data: object) => { trace(`send ${JSON.stringify(data).slice(0, 80)}`); console.log(JSON.stringify({ jsonrpc: "2.0", ...data })) }
 const notify = (update: object) => send({ method: "session/update", params: { sessionId, update } })
