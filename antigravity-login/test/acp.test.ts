@@ -117,7 +117,8 @@ test("a message sent mid-turn ends the step and the next step continues the same
   const pool = new Sessions()
   try {
     const first = turn({ prompt: [{ type: "text", text: "wait" }] }, pool)
-    while (!pool.busy("thread")) await Bun.sleep(10)
+    // Wait for the agent's first reply text, so the step ends mid-turn rather than before the reply starts.
+    while (!pool.busy("thread") || !first.output.length) await Bun.sleep(10)
     expect(pool.release("thread")).toBe(true)
     expect(await first.done).toBeUndefined()
     expect(first.output).toEqual(["example-low:new"])

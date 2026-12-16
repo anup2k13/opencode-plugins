@@ -38,6 +38,6 @@
     "access": "public"
   },
   "scripts": {
-    "test": "node --test test/"
+    "test": "node --test"
   }
 }
