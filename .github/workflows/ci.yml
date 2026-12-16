@@ -33,6 +33,16 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun test
+      - name: TEMP diagnose antigravity hang
+        if: matrix.package == 'antigravity-login'
+        run: |
+          for i in $(seq 1 15); do
+            rm -f /tmp/trace.log
+            START=$(date +%s%3N)
+            if ! AGENT_TRACE=/tmp/trace.log bun test test/acp.test.ts > /tmp/out.log 2>&1; then
+              echo "=== run $i failed (started $START)"; grep -E "\((pass|fail)\)" /tmp/out.log; echo "--- trace"; cat /tmp/trace.log | tail -80
+            else echo "run $i ok"; fi
+          done
       - name: Check package contents
         run: node ../.github/scripts/check-pack.mjs
 
