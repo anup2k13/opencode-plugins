@@ -121,6 +121,8 @@ bun run test:opencode
 bun pm pack
 ```
 
+The plugin ships a bundled copy of the ACP SDK in `src/vendor/acp-sdk.js`, built without `MessageChannel` because Bun can stop delivering its messages and stall turns ([#3](https://github.com/anup2k13/opencode-plugins/issues/3)). After changing the `@agentclientprotocol/sdk` version, run `bun run vendor` and commit the result; the tests check that the copy matches.
+
 The tests use a local mock agent and need no Google account. `test:opencode` needs OpenCode on `PATH` and a POSIX shell. It starts an isolated OpenCode server and checks native permission prompts, **Allow always**, rejection, questions, activity, titles, the context window, guidance during a turn, commands, compaction, restart, resume and subagents.
 
 References: [OpenCode server plugins](https://opencode.ai/docs/build/plugins/server), [OpenCode permissions](https://opencode.ai/docs/permissions), [ACP](https://agentclientprotocol.com/protocol/overview), [Antigravity ACP guide](https://antigravity.google/docs/ide/extensions/acp/).
