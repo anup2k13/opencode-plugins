@@ -6,11 +6,7 @@ Private, offline voice input for the [OpenCode](https://opencode.ai) TUI. Press 
 - **No setup chores.** The microphone is captured through OpenCode's own built-in audio engine. You don't need to install ffmpeg, Python or a compiler, or have admin rights.
 - **Local speech model.** The default is NVIDIA Parakeet TDT 0.6B v3 running in [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). It adds punctuation and capitalisation and detects 25 languages automatically. Other models are available for 99 languages, for Chinese, Japanese and Korean, or for low-end machines.
 
-```
-┃ Refactor the useAuth hook so it caches the session token▍
-┃ Build · Opus 5.5
-● 0:07 ▂▃▅▇▅▃▂▁▁▁ “…caches the session token.”  stops when you pause · ctrl+x v stop now · enter send · esc cancel
-```
+![Voice input demo in OpenCode](https://raw.githubusercontent.com/anup2k13/opencode-plugins/main/demos/voice-input.gif)
 
 ## Install
 

@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Run a TUI command in a PTY and inject atomic SGR mouse clicks after a marker appears.
+
+Usage:
+  pty-click [--wait TEXT] <delay_sec>:<col_from_right>:<row> [...] -- <command> [args...]
+"""
+import fcntl
+import os
+import pty
+import select
+import signal
+import struct
+import sys
+import termios
+import threading
+import time
+
+args = sys.argv[1:]
+wait_text = None
+if args and args[0] == "--wait":
+    wait_text = args[1].encode()
+    args = args[2:]
+
+sep = args.index("--")
+clicks = []
+for spec in args[:sep]:
+    d, c, r = spec.split(":")
+    clicks.append((float(d), int(c), int(r)))
+cmd = args[sep + 1 :]
+
+master_fd, slave_fd = pty.openpty()
+
+def sync_winsize():
+    try:
+        ws = fcntl.ioctl(sys.stdin.fileno(), termios.TIOCGWINSZ, b"\x00" * 8)
+        fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, ws)
+        rows, cols = struct.unpack("HHHH", ws)[:2]
+        return rows, cols
+    except Exception:
+        return 30, 128
+
+rows, cols = sync_winsize()
+
+pid = os.fork()
+if pid == 0:
+    os.setsid()
+    fcntl.ioctl(slave_fd, termios.TIOCSCTTY, 0)
+    os.dup2(slave_fd, 0)
+    os.dup2(slave_fd, 1)
+    os.dup2(slave_fd, 2)
+    if slave_fd > 2:
+        os.close(slave_fd)
+    os.close(master_fd)
+    os.execvp(cmd[0], cmd)
+
+os.close(slave_fd)
+
+def on_winch(signum, frame):
+    global rows, cols
+    rows, cols = sync_winsize()
+    try:
+        os.kill(pid, signal.SIGWINCH)
+    except OSError:
+        pass
+
+signal.signal(signal.SIGWINCH, on_winch)
+
+ready = threading.Event()
+if wait_text is None:
+    ready.set()
+
+def run_clicks():
+    ready.wait()
+    start = time.monotonic()
+    for delay, col_from_right, row in clicks:
+        remaining = delay - (time.monotonic() - start)
+        if remaining > 0:
+            time.sleep(remaining)
+        col = max(1, cols - col_from_right)
+        os.write(master_fd, f"\x1b[<0;{col};{row}M".encode())
+        time.sleep(0.05)
+        os.write(master_fd, f"\x1b[<0;{col};{row}m".encode())
+
+threading.Thread(target=run_clicks, daemon=True).start()
+
+stdin_fd = sys.stdin.fileno()
+stdout_fd = sys.stdout.fileno()
+old_tty = None
+try:
+    old_tty = termios.tcgetattr(stdin_fd)
+    new_tty = termios.tcgetattr(stdin_fd)
+    new_tty[3] &= ~(termios.ECHO | termios.ICANON | termios.ISIG | termios.IEXTEN)
+    new_tty[0] &= ~(termios.IXON | termios.ICRNL)
+    termios.tcsetattr(stdin_fd, termios.TCSANOW, new_tty)
+except Exception:
+    pass
+
+tail = b""
+try:
+    while True:
+        rlist, _, _ = select.select([master_fd, stdin_fd], [], [])
+        if master_fd in rlist:
+            try:
+                data = os.read(master_fd, 4096)
+            except OSError:
+                break
+            if not data:
+                break
+            if wait_text is not None and not ready.is_set():
+                tail = (tail + data)[-4096:]
+                if wait_text in tail:
+                    ready.set()
+            os.write(stdout_fd, data)
+        if stdin_fd in rlist:
+            data = os.read(stdin_fd, 4096)
+            if not data:
+                break
+            os.write(master_fd, data)
+finally:
+    if old_tty is not None:
+        termios.tcsetattr(stdin_fd, termios.TCSANOW, old_tty)
+    os.close(master_fd)
+    _, status = os.waitpid(pid, 0)
+    sys.exit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 1)

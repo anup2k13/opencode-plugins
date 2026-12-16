@@ -1,0 +1,187 @@
+#!/usr/bin/env node
+// Sandboxed stand-in for Google Antigravity CLI (`agy`) for recording the antigravity-login README demo.
+// Speaks the real `agy models` tab-separated output and ACP JSON-RPC 2.0 over NDJSON stdio.
+import { createInterface } from "node:readline"
+
+const args = process.argv.slice(2)
+
+if (args.includes("models")) {
+  process.stdout.write(
+    [
+      "gemini-3-pro-high\tGemini 3 Pro (High)",
+      "gemini-3-pro-low\tGemini 3 Pro (Low)",
+      "claude-sonnet-4-6\tClaude Sonnet 4.6",
+    ].join("\n") + "\n",
+  )
+  process.exit(0)
+}
+
+if (args.includes("usage")) {
+  const now = Date.now()
+  const fiveHours = new Date(now + (3 * 60 + 25) * 60 * 1000).toISOString()
+  const week = new Date(now + (4 * 24 + 14) * 3600 * 1000).toISOString()
+  process.stdout.write(
+    JSON.stringify({
+      status: "SUCCESS",
+      command: {
+        name: "usage",
+        data: {
+          groups: [
+            {
+              name: "Gemini Models",
+              buckets: [
+                { window: "5h", remaining_fraction: 0.82, reset_time: fiveHours },
+                { window: "weekly", remaining_fraction: 0.64, reset_time: week },
+              ],
+            },
+            {
+              name: "Claude models",
+              buckets: [
+                { window: "5h", remaining_fraction: 0.22, reset_time: fiveHours },
+                { window: "weekly", remaining_fraction: 0.45, reset_time: week },
+              ],
+            },
+          ],
+        },
+      },
+    }) + "\n",
+  )
+  process.exit(0)
+}
+
+if (!args.includes("acp")) {
+  process.stderr.write(`Unknown subcommand: ${args.join(" ")}\n`)
+  process.exit(1)
+}
+
+const sessionId = "demo-thread-1"
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const send = (data) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...data }) + "\n")
+const notify = (update) => send({ method: "session/update", params: { sessionId, update } })
+const thought = (value) => notify({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: value } })
+const text = (value) => notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: value } })
+
+async function streamText(str, chunkSize = 18, delayMs = 30) {
+  for (let i = 0; i < str.length; i += chunkSize) {
+    text(str.slice(i, i + chunkSize))
+    await sleep(delayMs)
+  }
+}
+
+let promptId
+let pendingAction = null
+
+const rl = createInterface({ input: process.stdin, crlfDelay: Infinity })
+for await (const line of rl) {
+  if (!line.trim()) continue
+  const { method, params, id, result } = JSON.parse(line)
+  const reply = (res) => send({ id, result: res })
+
+  if (method === "initialize") {
+    reply({ protocolVersion: 1, agentCapabilities: {}, agentInfo: { name: "antigravity", version: "1.5.31" } })
+  } else if (method === "authenticate") {
+    reply({})
+  } else if (method === "session/new") {
+    reply({ sessionId, _meta: { antigravity: { tier: { name: "Google AI Pro" } } } })
+    notify({
+      sessionUpdate: "available_commands_update",
+      availableCommands: [
+        { name: "compact", description: "Compact conversation" },
+        { name: "goal", description: "Run an autonomous goal", input: { hint: "objective" } },
+        { name: "schedule", description: "Schedule a task" },
+      ],
+    })
+  } else if (method === "session/resume") {
+    reply({})
+  } else if (method === "session/set_model" || method === "session/set_mode") {
+    reply({})
+  } else if (method === "session/set_config_option") {
+    reply({ configOptions: [] })
+  } else if (method === "session/prompt") {
+    promptId = id
+    const input = params?.prompt?.[0]?.text ?? ""
+
+    if (/seed/i.test(input)) {
+      notify({ sessionUpdate: "session_info_update", title: "Review session token cache" })
+      text("Reviewed `src/cache.ts`. Token TTL checks look solid.")
+      send({
+        id: promptId,
+        result: {
+          stopReason: "end_turn",
+          usage: { inputTokens: 820, cachedReadTokens: 0, outputTokens: 16, thoughtTokens: 0, totalTokens: 836 },
+        },
+      })
+      promptId = undefined
+      continue
+    }
+
+    ;(async () => {
+      thought("Checking src/auth.ts and test coverage...\n")
+      await sleep(250)
+      notify({
+        sessionUpdate: "tool_call",
+        toolCallId: "read-auth",
+        title: "Read src/auth.ts",
+        kind: "read",
+        locations: [{ path: `${process.cwd()}/src/auth.ts` }],
+      })
+      await sleep(450)
+      notify({ sessionUpdate: "tool_call_update", toolCallId: "read-auth", status: "completed" })
+      notify({ sessionUpdate: "usage_update", used: 12400, size: 1048576 })
+      notify({ sessionUpdate: "session_info_update", title: "Check auth token expiry" })
+      await sleep(250)
+      thought("Found millisecond vs second comparison on `token.exp`. Running test suite to verify...\n")
+      await sleep(200)
+
+      pendingAction = "tests"
+      send({
+        id: "perm-1",
+        method: "session/request_permission",
+        params: {
+          sessionId,
+          toolCall: {
+            toolCallId: "cmd-test",
+            title: "Run npm test",
+            kind: "execute",
+            rawInput: { CommandLine: "npm test" },
+          },
+          options: [
+            { optionId: "once", kind: "allow_once", name: "Allow once" },
+            { optionId: "always", kind: "allow_always", name: "Allow always" },
+            { optionId: "deny", kind: "reject_once", name: "Reject" },
+          ],
+        },
+      })
+    })()
+  } else if (id === "perm-1" && pendingAction === "tests") {
+    pendingAction = null
+    if (result?.outcome?.outcome === "cancelled" || result?.outcome?.optionId === "deny") {
+      send({ id: promptId, result: { stopReason: "end_turn" } })
+      promptId = undefined
+      continue
+    }
+    ;(async () => {
+      await sleep(200)
+      thought("`npm test` exited 0 (3 passed).\n")
+      await sleep(250)
+      await streamText(
+        "Found one bug in `src/auth.ts`:\n\n" +
+          "- `isExpired()` compares `token.exp < Date.now()`, but JWT `exp` is in **seconds** while `Date.now()` returns milliseconds.\n\n" +
+          "Change it to `token.exp * 1000 < Date.now()`. Existing tests (`3/3`) pass.",
+      )
+      send({
+        id: promptId,
+        result: {
+          stopReason: "end_turn",
+          usage: { inputTokens: 2400, cachedReadTokens: 8800, outputTokens: 64, thoughtTokens: 28, totalTokens: 11264 },
+        },
+      })
+      promptId = undefined
+    })()
+  } else if (method === "session/cancel") {
+    if (promptId !== undefined) send({ id: promptId, result: { stopReason: "cancelled" } })
+    promptId = undefined
+  } else if (method) {
+    send({ id, error: { code: -32601, message: "Method not found" } })
+  }
+}

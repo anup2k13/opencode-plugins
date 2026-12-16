@@ -12,6 +12,8 @@ workflow and the reviewers.
 > Not affiliated with GitHub. This plugin reimplements Copilot Fusion's documented behavior on top of the
 > Copilot API with your own Copilot account. See [What is and isn't the same](#parity-with-copilot-fusion).
 
+![Copilot Fusion demo in OpenCode](https://raw.githubusercontent.com/anup2k13/opencode-plugins/main/demos/copilot-fusion.gif)
+
 ## Install
 
 ```bash

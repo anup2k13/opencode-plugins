@@ -1,0 +1,9 @@
+{
+  "name": "usage-limits-demo-mock",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./server.ts",
+    "./tui": "./tui.ts"
+  }
+}

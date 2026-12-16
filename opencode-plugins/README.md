@@ -8,6 +8,8 @@ npx @anup2k13/opencode-plugins
 
 Pick plugins with the arrow keys and space, then press enter. Each choice is added to your global OpenCode config with `opencode plugin add`. Terminal-only plugins go to `cli.json` and the rest to `opencode.json`. Plugins follow `@latest`, so OpenCode keeps them updated.
 
+![opencode-plugins installer demo](https://raw.githubusercontent.com/anup2k13/opencode-plugins/main/demos/opencode-plugins.gif)
+
 | Plugin | Package | What it does |
 |---|---|---|
 | Antigravity login | [`@anup2k13/antigravity-login`](https://www.npmjs.com/package/@anup2k13/antigravity-login) | Google Antigravity models in OpenCode's model picker, with your own Google sign-in and OpenCode's permission prompts. |

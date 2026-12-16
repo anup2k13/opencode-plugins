@@ -2,21 +2,7 @@
 
 Shows the **5-hour** and **weekly** usage limits of your connected providers in the [OpenCode](https://opencode.ai) session sidebar. Every provider starts collapsed. Click one to see its limits.
 
-```
-Usage limits
-▼ Claude Agent
-  5-hour █░░░░░░░░░  14% used
-         API ~$5.60 est.
-         At 100% ~$40.00
-         resets in 4h 49m
-  Weekly █████░░░░░  49% used
-         API ~$92.15
-         At 100% ~$188.06
-         resets in 3d 12h
-  Claude Pro · updated just now
-▶ OpenAI
-▶ OpenRouter
-```
+![Usage limits demo in OpenCode](https://raw.githubusercontent.com/anup2k13/opencode-plugins/main/demos/usage-limits.gif)
 
 Bars turn yellow at 75% and red at 90%, or when a limit is reached.
 
