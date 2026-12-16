@@ -23,16 +23,17 @@ const start = async () => {
     process.kill()
     throw new Error("Expected OpenCode server URL on stdout")
   }
+  const raw = (path: string, data?: object) => fetch(url + "/api" + path, {
+    method: data ? "POST" : "GET", headers: { authorization, "content-type": "application/json" },
+    body: data && JSON.stringify(data), signal: AbortSignal.timeout(20000),
+  })
   async function call(path: string, data?: object) {
-    const response = await fetch(url + "/api" + path, {
-      method: data ? "POST" : "GET", headers: { authorization, "content-type": "application/json" },
-      body: data && JSON.stringify(data), signal: AbortSignal.timeout(20000),
-    })
+    const response = await raw(path, data)
     const text = await response.text()
     assert(response.ok, text)
     return text ? JSON.parse(text).data : undefined
   }
-  return { call, api: (path: string, data?: object) => call("/session" + path, data), async stop() { process.kill(); await process.exited } }
+  return { call, raw, api: (path: string, data?: object) => call("/session" + path, data), async stop() { process.kill(); await process.exited } }
 }
 
 async function until<T>(read: () => Promise<T | undefined>) {
@@ -134,9 +135,20 @@ try {
   assert.deepEqual(recent.filter((r: string) => r !== "idle"), ["assistant:steered:use tabs", "user:use tabs", "assistant:example-low:new", "user:wait"])
   assert(!after.some((m: { type: string; content?: unknown[] }) => m.type === "assistant" && !text(m as never) && !(m.content ?? []).length), "no empty replies")
 
-  // Native commands from the agent are registered as OpenCode commands.
-  const commands = await server!.call("/command?" + new URLSearchParams({ directory }))
-  assert((commands as { name: string }[]).some(c => c.name === "goal"), JSON.stringify(commands).slice(0, 300))
+  // Native commands from the agent are registered as OpenCode commands, without replacing OpenCode's own.
+  const commands = await until(async () => {
+    const list = await server!.call("/command?" + new URLSearchParams({ directory })) as { name: string; description?: string }[]
+    return list.some(c => c.name === "schedule") ? list : undefined
+  })
+  const listed = JSON.stringify(commands).slice(0, 600)
+  const goals = commands.filter(c => c.name === "goal")
+  assert.equal(goals.length, 1, listed)
+  assert(!goals[0]!.description?.includes("(Antigravity)"), listed)
+  assert(commands.some(c => c.name === "agy-goal" && c.description?.includes("(Antigravity)")), listed)
+  assert(!commands.some(c => c.name === "compact" && c.description?.includes("(Antigravity)")), listed)
+  // OpenCode's /goal still answers, here with its usage text since no goal is set.
+  const goal = await server!.raw(`/session${path}/command`, { name: "goal", text: "" })
+  assert.match(await goal.text(), /Usage: \/goal/)
 
   await api("/compact", {})
   assert.equal((await completed()).status, "completed")
