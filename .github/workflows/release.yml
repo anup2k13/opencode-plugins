@@ -75,12 +75,7 @@ jobs:
           if [ -f bun.lock ]; then
             bun install --frozen-lockfile
             if [ "$(npm pkg get scripts.typecheck)" != "{}" ]; then bun run typecheck; fi
-            if [ "$DIR" = antigravity-login ]; then
-              # acp.test.ts can hang on a Bun MessagePort bug: https://github.com/anup2k13/opencode-plugins/issues/3
-              bun test test/server.test.ts test/tui.test.ts
-            else
-              bun test
-            fi
+            bun test
           else
             npm test
           fi

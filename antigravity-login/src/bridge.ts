@@ -1,4 +1,4 @@
-import type { ContentBlock, PromptResponse } from "@agentclientprotocol/sdk/unstable"
+import type { ContentBlock, PromptResponse } from "./vendor/acp-sdk.js"
 
 type Part = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } }
   | { type: "file"; file: { filename: string; file_data: string } }

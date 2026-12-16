@@ -1,7 +1,7 @@
 import {
   client, ndJsonStream, type ContentBlock, type RequestPermissionRequest, type NewSessionResponse,
   type PromptResponse, type ElicitationSchema, type SessionUpdate, type McpServer, type InitializeResponse,
-} from "@agentclientprotocol/sdk/unstable"
+} from "./vendor/acp-sdk.js"
 import { workspacePath, type Mode } from "./permissions"
 import { relative } from "node:path"
 import { describeError } from "./errors"

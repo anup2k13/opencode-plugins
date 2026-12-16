@@ -1,4 +1,4 @@
-import type { ElicitationSchema, RequestPermissionRequest, ToolCallUpdate } from "@agentclientprotocol/sdk/unstable"
+import type { ElicitationSchema, RequestPermissionRequest, ToolCallUpdate } from "./vendor/acp-sdk.js"
 import { realpathSync } from "node:fs"
 import { dirname, isAbsolute, relative, resolve } from "node:path"
 
