@@ -33,6 +33,7 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply({ sessionId, _meta: { antigravity: { tier: { name: "Mock Plan" } } } })
     notify({ sessionUpdate: "available_commands_update", availableCommands: [
       { name: "compact", description: "Compact" }, { name: "goal", description: "Set a goal", input: { hint: "objective" } },
+      { name: "schedule", description: "Schedule work" },
     ] })
   }
   else if (method === "session/resume" && params.sessionId === "missing") {

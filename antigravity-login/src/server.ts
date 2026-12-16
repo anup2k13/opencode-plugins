@@ -11,15 +11,35 @@ const providerID = Provider.ID.make("antigravity")
 const family = (id: string) => id.replace(/-(low|medium|high|xhigh|max|minimal)$/, "")
 const scope = { providerID }
 
-// Names OpenCode or its common plugins already use. The agent's own commands never shadow them.
+// Names OpenCode or its common plugins already use for managing the session itself. The agent's versions are not offered.
 const RESERVED = new Set(["compact", "new", "models", "model", "agents", "agent", "help", "init", "review", "share",
   "unshare", "undo", "redo", "exit", "quit", "sessions", "session", "themes", "theme", "editor", "export", "details",
   "reload", "connect", "status", "mcp", "skills", "usage", "plan", "clear", "logout", "login", "settings", "config"])
+// OpenCode's own commands that the agent also has. Both are offered; the agent's gets a prefix, like /agy-goal.
+// Commands OpenCode reports at startup are added to these.
+const NATIVE = ["goal", "automation"]
+const PREFIX = "agy-"
 // Shown before the first conversation reports its own list.
 const STARTER: Command[] = [
   { name: "goal", description: "Set an objective and keep working until it is met", hint: "objective" },
   { name: "schedule", description: "Schedule work to run later", hint: "when and what" },
 ]
+
+/** The name each agent command is offered under, so it never replaces a command OpenCode already has. */
+export function commandNames(list: Command[], taken: Iterable<string>) {
+  const used = new Set(taken)
+  const own = new Set(list.map(c => c.name))
+  const seen = new Set<string>()
+  return list.flatMap(command => {
+    if (RESERVED.has(command.name) || seen.has(command.name)) return []
+    seen.add(command.name)
+    const name = used.has(command.name) ? PREFIX + command.name : command.name
+    // Skip a prefixed name that is taken, or that the agent also reports as a command of its own.
+    if (used.has(name) || (name !== command.name && own.has(name))) return []
+    used.add(name)
+    return [{ name, command }]
+  })
+}
 
 async function discover(binary: string): Promise<{ id: string; name: string }[]> {
   const proc = Bun.spawn([binary, "models"], { stdout: "pipe", stderr: "ignore", timeout: 15000 })
@@ -121,15 +141,19 @@ export default Plugin.define({
       }
     })
 
+    // Commands registered before this plugin, such as OpenCode's own /goal. Ours are added under another name.
+    const taken = new Set(NATIVE)
+    try {
+      for (const { name } of (await ctx.command.list()).data) taken.add(name)
+    } catch {}
     await ctx.command.transform(editor => {
-      for (const command of commandList) {
-        if (RESERVED.has(command.name)) continue
+      for (const { name, command } of commandNames(commandList, taken)) {
         editor.add({
-          name: command.name,
+          name,
           description: `${command.description ?? command.name} (Antigravity)`,
           async execute({ sessionID, prompt, delivery }) {
             const { model } = await ctx.session.get({ sessionID })
-            if (model?.providerID !== providerID) throw new Error(`/${command.name} needs an Antigravity model. Choose one with /models.`)
+            if (model?.providerID !== providerID) throw new Error(`/${name} needs an Antigravity model. Choose one with /models.`)
             const args = prompt.text.trim()
             await ctx.session.prompt({ sessionID, ...prompt, text: `/${command.name}${args ? " " + args : ""}`, delivery })
           },

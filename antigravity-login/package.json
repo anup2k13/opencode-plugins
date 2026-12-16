@@ -1,6 +1,6 @@
 {
   "name": "@anup2k13/antigravity-login",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "module",
   "description": "Google Antigravity models in OpenCode, with your own Google sign-in and OpenCode's permission prompts.",
   "author": "anup2k13",
