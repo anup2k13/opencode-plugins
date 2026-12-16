@@ -14,6 +14,12 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # OpenCode's plugin API (@opencode/plugin) takes AI SDK LanguageModelV3 models, so the
+      # @ai-sdk/* packages must stay on their V3-spec majors. Move them all together, by hand,
+      # once @opencode/plugin depends on a newer @ai-sdk/provider.
+      - dependency-name: "@ai-sdk/*"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: deps
 
