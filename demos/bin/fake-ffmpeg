@@ -1,0 +1,3 @@
+#!/bin/sh
+# Wrapper used by the voice-input demo tape so the unmodified plugin records from a WAV file in real time.
+exec /opt/homebrew/bin/ffmpeg -hide_banner -nostats -loglevel error -re -i "$DEMO_VOICE_WAV" -ac 1 -ar 16000 -f s16le -

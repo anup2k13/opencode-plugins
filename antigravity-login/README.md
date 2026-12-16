@@ -4,6 +4,8 @@ Use Google Antigravity models in OpenCode like any other model. Pick one in `/mo
 
 Requires OpenCode **2.5.1+** and [Google Antigravity](https://antigravity.google/download) **1.5.1+** on the machine running the OpenCode server. A source install also needs [Bun](https://bun.sh). Tested on macOS with Antigravity 1.5.25 and 1.5.31.
 
+![Antigravity login demo in OpenCode](https://raw.githubusercontent.com/anup2k13/opencode-plugins/main/demos/antigravity-login.gif)
+
 ## Install
 
 1. Install Antigravity, sign in, and check your models:
