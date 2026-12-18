@@ -18,6 +18,8 @@ export interface Baseline {
 const JITTER = 1
 /** Reset times can differ this much between polls (relative times, rounding, clock skew). */
 const DRIFT = 60_000
+/** A weekly meter first seen empty this soon after the 5-hour window started was likely reset too. */
+const SHARED_RESET = 15 * 60_000
 
 /** The reported window length, else the usual one for its key. */
 const span = (window: UsageWindow) => window.windowMs ?? duration[window.key]
@@ -42,7 +44,12 @@ export function baseline(previous: Baseline | undefined, window: UsageWindow, at
     // reset, so its start is exact. Otherwise count from this reading; usage
     // between the reset and now is estimated unless the meter is back at 0%.
     const moved = previous.reset !== null && reset !== null && reset - previous.reset >= DRIFT
-    return moved ? { at, percent, reset, complete: true } : { at, percent, reset, complete: percent === 0, since: at }
+    // ChatGPT's reset time is an estimate (about now plus the window) until its
+    // next request starts the period, so only a start in the past dates a reset.
+    const since = reset === null ? null : reset - length
+    return moved
+      ? { at, percent, reset, complete: true, ...(since !== null && since <= at ? { since } : {}) }
+      : { at, percent, reset, complete: percent === 0, since: at }
   }
 
   const rollover = previous?.reset != null && previous.reset <= at && at - previous.reset < length
@@ -61,6 +68,39 @@ export function windowStart(window: UsageWindow, at: number, base?: Baseline): n
   // Before a ChatGPT period starts its reset time is an estimate (about now plus
   // the window), so with clock skew the start can be a moment after this check.
   return from > at && from - at <= DRIFT ? at : from
+}
+
+/**
+ * Claude restarts every limit when a reset is used, and the 5-hour meter dates
+ * that reset exactly (its reset time moves to five hours after it). Price the
+ * weekly API value from the same point so both values count the same spend.
+ *
+ * A reset used just before the plugin first saw the weekly meter leaves it at
+ * 0% with the old weekly reset time, so the 5-hour window is the only clue to
+ * where the reset happened.
+ */
+export function claudeReset(
+  id: string,
+  five: UsageWindow,
+  week: UsageWindow,
+  fiveBase: Baseline,
+  weekBase: Baseline,
+  at: number,
+): { five: Baseline; week: Baseline } | undefined {
+  if (id !== "claude-agent" && id !== "anthropic") return undefined
+  const fiveStart = windowStart(five, at, fiveBase)
+  const reset = fiveBase.since ?? (
+    weekBase.since === undefined && weekBase.percent === 0 &&
+    weekBase.at >= fiveStart && weekBase.at - fiveStart <= SHARED_RESET
+      ? fiveStart
+      : undefined
+  )
+  if (reset === undefined) return undefined
+  // An earlier weekly reset (for example one model family only) still counts.
+  const weekSince = weekBase.since === undefined ? reset : Math.min(weekBase.since, reset)
+  const align = (base: Baseline, since: number): Baseline =>
+    base.complete && base.since === since ? base : { ...base, complete: true, since }
+  return { five: align(fiveBase, reset), week: align(weekBase, weekSince) }
 }
 
 export function windowValue(base: Baseline, percent: number, recorded: Estimate, sample?: Estimate) {
