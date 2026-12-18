@@ -63,6 +63,18 @@ If you press <kbd>Enter</kbd> while still talking, or during the moment it's tra
 
 All commands are also in the command palette (<kbd>ctrl+p</kbd>, search "voice").
 
+### Sayso: hands-free control (experimental, OpenCode 2.6.3)
+
+Run `/voice-control` to set up English voice control. It's off by default. The wizard explains the extra downloads, asks how to send requests, offers a planner model and spoken feedback, and tests the wake phrase. Start with **Cautious** in a shared space and turn on **Shared room** to block high-impact actions.
+
+- Say **“Hey OpenCode, open a new session.”** For eight seconds after a reply you can continue without repeating the wake phrase. Try **“show my sessions”**, then **“number two”**.
+- **Balanced** previews a clear request for three seconds. Say **“wait”** to hold it, **“cancel”** to discard it, or **“send”** to send now. **Cautious** waits for an explicit send. **Autonomous** sends clear requests immediately.
+- **“Literal: delete this session”** adds those words to a separate voice draft. **“Delete last word”** edits the draft. Voice control leaves typed text in the native prompt alone.
+- Permissions require confirmation. High-impact commands require a fresh, specific phrase. Voice cannot grant permanent permission. **Anyone within earshot can answer**, and a normal agent prompt can also trigger tools. Wake detection can miss speech or activate by mistake.
+- Use `/voice-control` to change settings or disable listening. **“Microphone off”** requires confirmation. While the computer speaks, the microphone ignores commands.
+
+The default loads the speech model on wake and unloads it after about a minute of inactivity. Resident mode trades memory for faster recognition. Wake detection has been tested with synthetic speech on Apple Silicon. Windows and live microphone behavior still need validation. Use the keyboard for actions where voice control cannot verify the selected target, including plugin toggles, deleting a worktree or integration, and killing a shell.
+
 ### What you get
 
 - **Live preview.** While you talk, finished sentences are transcribed in the background and shown under the prompt, so the final result arrives faster on long dictations.
@@ -135,7 +147,7 @@ Switch any time with `/voice-model`. Delete models you no longer need from `/voi
 
 - **Audio never leaves your computer.** It is captured in memory. Each chunk is written to a private temp folder only while the local recognizer reads it, then deleted.
 - **Recognition is local.** It happens in a local child process (`sherpa-onnx-offline`) that opens no network connections and no ports.
-- **With AI cleanup off (the default if you choose "Off"), nothing leaves your computer.**
+- **With AI cleanup and voice control off, dictation stays local until submitted.**
   - The plugin uses the network only for the one-time downloads listed above, only after you confirm, and only from the pinned URLs.
   - Set `"offline": true` to forbid even that.
 - **With AI cleanup on, the transcript text goes to the model you picked.**
@@ -143,7 +155,8 @@ Switch any time with `/voice-model`. Delete models you no longer need from `/voi
   - The call goes through OpenCode itself, using your existing provider setup.
   - Models served from your own machine (Ollama, LM Studio, any localhost endpoint) are labelled **local**, and with those nothing leaves the computer.
   - You are asked to confirm before a cloud model is used.
-- **Nothing is written down.** Transcript history is kept in memory for the current session only. The local log (`voice.log`) records events, timings and errors, never audio or text.
+- **Voice control** requires Parakeet or Moonshine and processes wake candidates and commands in memory. The optional planner receives ambiguous command text, screen context and candidate names through OpenCode. Disable it in `/voice-control` to use local routing. `offline` disables planner calls and downloads; it does not prevent sending requests to OpenCode.
+- Dictation history stays in memory. Submitted prompts, commands and tool results follow OpenCode's normal storage and provider settings.
 
 ## Configuration
 
