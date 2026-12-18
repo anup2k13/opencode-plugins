@@ -579,7 +579,10 @@ export default Plugin.define({
       ],
     }))
 
+    // Global like voice.toggle: without a mode the layer is "base" only, and OpenCode 2.6.4+ doesn't offer base-mode
+    // slash commands at the prompt.
     context.keymap.layer(() => ({
+      mode: "global",
       commands: [
         {
           id: "voice.handsfree",

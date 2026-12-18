@@ -353,7 +353,9 @@ export function setupVoiceControl(opts: VoiceControlOptions): () => void {
       })
   }
   const micBind = typeof context.options.controlKeybind === "string" ? (context.options.controlKeybind as string) : false
+  // Global: a base-mode layer's slash commands aren't offered at the prompt in OpenCode 2.6.4+.
   context.keymap.layer(() => ({
+    mode: "global",
     commands: [
       {
         id: "voice.control",
