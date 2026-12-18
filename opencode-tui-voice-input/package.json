@@ -1,6 +1,6 @@
 {
   "name": "@anup2k13/opencode-tui-voice-input",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Private, offline voice input for the OpenCode TUI. Press a shortcut and speak to dictate, or turn on hands-free \"Hey OpenCode\" voice control. Runs local speech models on macOS and Windows; audio never leaves your machine.",
   "type": "module",
   "license": "MIT",
