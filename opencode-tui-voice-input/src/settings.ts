@@ -61,6 +61,31 @@ export interface Settings {
   recognizerPath: string
   modelDir: string
   ffmpegPath: string
+
+  // Voice control (hands-free "Hey OpenCode"). Everything below is inert until voiceControl is on.
+  /** Turned on by the /voice-control setup; off means no wake engine and no always-on microphone. */
+  voiceControl: boolean
+  /** Requests to the agent: cautious (say "send"), balanced (countdown), autonomous (send at once). */
+  vcSendMode: "cautious" | "balanced" | "autonomous"
+  vcCountdownMs: number
+  /** Speak replies and questions aloud with the OS voice. */
+  vcSpokenFeedback: boolean
+  vcAnnouncements: boolean
+  /** Words per minute for spoken feedback. */
+  vcSpeechRate: number
+  /** Planner for free-form commands: "" = not chosen, "off", "current" or "providerID/modelID". */
+  vcPlannerModel: string
+  vcPlannerDeadlineMs: number
+  /** Others can talk in the room: high-impact actions are disabled by voice. */
+  vcSharedRoom: boolean
+  /** Delete, revert, shell… allowed with a fresh spoken confirmation phrase. */
+  vcAllowHighImpact: boolean
+  /** How long it keeps listening without the wake phrase after each reply (ms). */
+  vcFollowUpMs: number
+  /** "onWake": load the command model when woken (~200 MB idle). "resident": keep it loaded (~1.3 GB, faster). */
+  vcWakeMemory: "onWake" | "resident"
+  /** Spoken phrase → slash command, e.g. { "ship it": "/commit" }. */
+  vcCustomPhrases: Record<string, string>
 }
 
 export function defaultSettings(): Settings {
@@ -90,6 +115,19 @@ export function defaultSettings(): Settings {
     recognizerPath: "",
     modelDir: "",
     ffmpegPath: "",
+    voiceControl: false,
+    vcSendMode: "balanced",
+    vcCountdownMs: 3000,
+    vcSpokenFeedback: false,
+    vcAnnouncements: true,
+    vcSpeechRate: 200,
+    vcPlannerModel: "",
+    vcPlannerDeadlineMs: 1500,
+    vcSharedRoom: false,
+    vcAllowHighImpact: true,
+    vcFollowUpMs: 8000,
+    vcWakeMemory: "onWake",
+    vcCustomPhrases: {},
   }
 }
 
@@ -125,6 +163,20 @@ const VALIDATORS: Record<keyof Settings, Validator> = {
   recognizerPath: isString,
   modelDir: isString,
   ffmpegPath: isString,
+  voiceControl: isBoolean,
+  vcSendMode: (value) => value === "cautious" || value === "balanced" || value === "autonomous",
+  vcCountdownMs: isNumber(1000, 10000),
+  vcSpokenFeedback: isBoolean,
+  vcAnnouncements: isBoolean,
+  vcSpeechRate: isNumber(90, 400),
+  vcPlannerModel: (value) => typeof value === "string" && (value === "" || value === "off" || value === "current" || /^[^/\s]+\/\S+$/.test(value)),
+  vcPlannerDeadlineMs: isNumber(500, 5000),
+  vcSharedRoom: isBoolean,
+  vcAllowHighImpact: isBoolean,
+  vcFollowUpMs: isNumber(3000, 30000),
+  vcWakeMemory: (value) => value === "onWake" || value === "resident",
+  vcCustomPhrases: (value) =>
+    !!value && typeof value === "object" && !Array.isArray(value) && Object.values(value).every((entry) => typeof entry === "string"),
 }
 
 /** Older versions had a removeFillers on/off switch. */

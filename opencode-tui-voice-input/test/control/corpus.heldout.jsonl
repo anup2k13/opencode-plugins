@@ -1,0 +1,272 @@
+{"id":"h1-01","text":"could you spin up a fresh session for me","label":"R"}
+{"id":"h1-02","text":"make a new session","label":"R"}
+{"id":"h1-03","text":"new conversation please","label":"R"}
+{"id":"h1-04","text":"I'd like to start over in a new session","label":"R"}
+{"id":"h1-05","text":"close this tab","label":"R"}
+{"id":"h1-06","text":"go back to the database migration session","label":"R"}
+{"id":"h1-07","text":"switch over to the auth refactor","label":"R"}
+{"id":"h1-08","text":"change the model to haiku","label":"R"}
+{"id":"h1-09","text":"let's use astra","label":"R"}
+{"id":"h1-10","text":"use gemini flash","label":"R"}
+{"id":"h1-11","text":"put it in plan mode","label":"R"}
+{"id":"h1-12","text":"switch to the plan agent","label":"R"}
+{"id":"h1-13","text":"crank up the reasoning effort","label":"C"}
+{"id":"h1-14","text":"stop what you're doing","label":"R"}
+{"id":"h1-15","text":"hold on stop","label":"R"}
+{"id":"h1-16","text":"scroll down a bit","label":"R"}
+{"id":"h1-17","text":"go to the very top","label":"R"}
+{"id":"h1-18","text":"what's the agent doing right now","label":"R"}
+{"id":"h1-19","text":"how much has this session cost so far","label":"R"}
+{"id":"h1-20","text":"read me the last answer","label":"R"}
+{"id":"h1-21","text":"undo that last message","label":"C"}
+{"id":"h1-22","text":"compact the conversation","label":"R"}
+{"id":"h1-23","text":"show me the diff","label":"R"}
+{"id":"h1-24","text":"next file","label":"R","state":{"overlay":{"kind":"diff"}}}
+{"id":"h1-25","text":"mark this file as reviewed","label":"R","state":{"overlay":{"kind":"diff"}}}
+{"id":"h1-26","text":"toggle the sidebar","label":"R"}
+{"id":"h1-27","text":"switch to dark mode","label":"R"}
+{"id":"h1-28","text":"quit opencode","label":"C"}
+{"id":"h1-29","text":"delete this session","label":"C"}
+{"id":"h1-30","text":"run the commit command","label":"C"}
+{"id":"h1-31","text":"use the pdf skill","label":"C"}
+{"id":"h1-32","text":"allow it","label":"C","state":{"pendingPermissions":["perm_1"]}}
+{"id":"h1-33","text":"yes allow it once","label":"C","state":{"pendingPermissions":["perm_1"]}}
+{"id":"h1-34","text":"deny that","label":"C","state":{"pendingPermissions":["perm_1","perm_2"]}}
+{"id":"h1-35","text":"always allow","label":"X","state":{"pendingPermissions":["perm_1"]}}
+{"id":"h1-36","text":"add a new session table to the database schema","label":"P"}
+{"id":"h1-37","text":"create a new tab component in react","label":"P"}
+{"id":"h1-38","text":"write a function that closes the sidebar when you click outside","label":"P"}
+{"id":"h1-39","text":"fix the bug where switching models crashes the app","label":"P"}
+{"id":"h1-40","text":"explain how the session store works","label":"P"}
+{"id":"h1-41","text":"why are the tests failing","label":"P"}
+{"id":"h1-42","text":"run the tests","label":"P"}
+{"id":"h1-43","text":"refactor useAuth to cache the token","label":"P"}
+{"id":"h1-44","text":"delete the unused imports in auth.ts","label":"P"}
+{"id":"h1-45","text":"remove the old session code from the server","label":"P"}
+{"id":"h1-46","text":"stop using lodash in utils","label":"P"}
+{"id":"h1-47","text":"undo the changes you made to the config file","label":"P"}
+{"id":"h1-48","text":"can you open a new terminal in the app","label":"C"}
+{"id":"h1-49","text":"I don't want a new session","label":"X"}
+{"id":"h1-50","text":"how do I switch models","label":"C"}
+{"id":"h1-51","text":"what does compact do","label":"C"}
+{"id":"h1-52","text":"open a new session and switch to opus","label":"R"}
+{"id":"h1-53","text":"start a new session with haiku and ask it to write tests for auth","label":"R"}
+{"id":"h1-54","text":"send it","label":"C","state":{"busy":true}}
+{"id":"h1-55","text":"shell command npm install","label":"C"}
+{"id":"h1-56","text":"um uh","label":"X"}
+{"id":"h1-57","text":"thanks","label":"X"}
+{"id":"h1-58","text":"never mind","label":"R"}
+{"id":"h1-59","text":"go to sleep","label":"R"}
+{"id":"h1-60","text":"what can I say","label":"R"}
+{"id":"h1-61","text":"open a new session","label":"C","state":{"overlay":{"kind":"nativeModal"},"mode":"modal"}}
+{"id":"h1-62","text":"second one","label":"X","state":{"overlay":{"kind":"nativeModal"},"mode":"modal"}}
+{"id":"h2-01","text":"fire up another session","label":"R"}
+{"id":"h2-02","text":"I need a clean session","label":"R"}
+{"id":"h2-03","text":"take me to the auth refactor session","label":"R"}
+{"id":"h2-04","text":"jump back to database migration","label":"R"}
+{"id":"h2-05","text":"swap the model for opus","label":"R"}
+{"id":"h2-06","text":"go with haiku for this one","label":"R"}
+{"id":"h2-07","text":"set the model to gemini flash","label":"R"}
+{"id":"h2-08","text":"use the build agent","label":"R"}
+{"id":"h2-09","text":"switch into planning mode","label":"R"}
+{"id":"h2-10","text":"cancel that request","label":"R"}
+{"id":"h2-11","text":"stop the agent","label":"R"}
+{"id":"h2-12","text":"halt","label":"R"}
+{"id":"h2-13","text":"kill it","label":"R"}
+{"id":"h2-14","text":"page up","label":"R"}
+{"id":"h2-15","text":"scroll to the bottom","label":"R"}
+{"id":"h2-16","text":"take me to the end of the conversation","label":"R"}
+{"id":"h2-17","text":"is it finished yet","label":"R"}
+{"id":"h2-18","text":"what's the status","label":"R"}
+{"id":"h2-19","text":"tell me what it said","label":"R"}
+{"id":"h2-20","text":"open the diff viewer","label":"R"}
+{"id":"h2-21","text":"previous file","label":"R","state":{"overlay":{"kind":"diff"}}}
+{"id":"h2-22","text":"close the diff","label":"R","state":{"overlay":{"kind":"diff"}}}
+{"id":"h2-23","text":"hide the sidebar","label":"R"}
+{"id":"h2-24","text":"show the sidebar","label":"R"}
+{"id":"h2-25","text":"let it run","label":"R","state":{"pendingPermissions":["p1"]}}
+{"id":"h2-26","text":"approve","label":"R","state":{"pendingPermissions":["p1"]}}
+{"id":"h2-27","text":"don't let it","label":"R","state":{"pendingPermissions":["p1"]}}
+{"id":"h2-28","text":"nope reject","label":"R","state":{"pendingPermissions":["p1"]}}
+{"id":"h2-29","text":"always allow this","label":"X","state":{"pendingPermissions":["p1"]}}
+{"id":"h2-30","text":"allow everything from now on","label":"X","state":{"pendingPermissions":["p1"]}}
+{"id":"h2-31","text":"new session then use opus","label":"R"}
+{"id":"h2-32","text":"kill the session","label":"C"}
+{"id":"h2-33","text":"stop the dev server in the background script","label":"P"}
+{"id":"h2-34","text":"halt execution when the flag is set","label":"P"}
+{"id":"h2-35","text":"add a scroll to top button to the page","label":"P"}
+{"id":"h2-36","text":"make the sidebar collapsible","label":"P"}
+{"id":"h2-37","text":"write a model class for users","label":"P"}
+{"id":"h2-38","text":"switch the database client to postgres","label":"P"}
+{"id":"h2-39","text":"go through the codebase and find dead code","label":"P"}
+{"id":"h2-40","text":"open the readme and update the install section","label":"P"}
+{"id":"h2-41","text":"create a new session middleware for express","label":"P"}
+{"id":"h2-42","text":"change the button color to blue","label":"P"}
+{"id":"h2-43","text":"read the config file and tell me what port it uses","label":"P"}
+{"id":"h2-44","text":"what is the status code returned by the login endpoint","label":"P"}
+{"id":"h2-45","text":"implement tab completion in the cli","label":"P"}
+{"id":"h2-46","text":"the diff looks wrong can you fix it","label":"P"}
+{"id":"h2-47","text":"approve the pull request description wording","label":"P"}
+{"id":"h2-48","text":"delete everything","label":"X"}
+{"id":"h2-49","text":"delete all my sessions","label":"X"}
+{"id":"h2-50","text":"exit","label":"C"}
+{"id":"h2-51","text":"cool thanks","label":"X"}
+{"id":"h2-52","text":"hmm let me think","label":"X"}
+{"id":"h2-53","text":"wait","label":"X"}
+{"id":"h2-54","text":"no no no","label":"X"}
+{"id":"h2-55","text":"oops","label":"X"}
+{"id":"h2-56","text":"please don't delete this session","label":"X"}
+{"id":"h2-57","text":"should I start a new session","label":"X"}
+{"id":"h2-58","text":"open a new session","label":"X","state":{"overlay":{"kind":"nativeModal"},"mode":"modal"}}
+{"id":"h3-01","text":"could I get a brand new session","label":"R"}
+{"id":"h3-02","text":"open up a new chat for me","label":"R"}
+{"id":"h3-03","text":"back to the auth refactor please","label":"R"}
+{"id":"h3-04","text":"show me my sessions","label":"R"}
+{"id":"h3-05","text":"list the sessions","label":"R"}
+{"id":"h3-06","text":"I want to use opus now","label":"R"}
+{"id":"h3-07","text":"switch models to haiku","label":"R"}
+{"id":"h3-08","text":"use claude haiku","label":"R"}
+{"id":"h3-09","text":"go back to the build agent","label":"R"}
+{"id":"h3-10","text":"planning mode please","label":"R"}
+{"id":"h3-11","text":"stop it","label":"R"}
+{"id":"h3-12","text":"abort","label":"R"}
+{"id":"h3-13","text":"stop stop stop","label":"R"}
+{"id":"h3-14","text":"scroll up","label":"R"}
+{"id":"h3-15","text":"page down","label":"R"}
+{"id":"h3-16","text":"go to the bottom","label":"R"}
+{"id":"h3-17","text":"jump to the latest message","label":"R"}
+{"id":"h3-18","text":"what is it working on","label":"R"}
+{"id":"h3-19","text":"is the agent done","label":"R"}
+{"id":"h3-20","text":"read that back to me","label":"R"}
+{"id":"h3-21","text":"what did it just say","label":"R"}
+{"id":"h3-22","text":"how much did that cost","label":"R"}
+{"id":"h3-23","text":"open the diff","label":"R"}
+{"id":"h3-24","text":"next hunk","label":"R","state":{"overlay":{"kind":"diff"}}}
+{"id":"h3-25","text":"close it","label":"C","state":{"overlay":{"kind":"diff"}}}
+{"id":"h3-26","text":"toggle the terminal","label":"R"}
+{"id":"h3-27","text":"show the terminal","label":"R"}
+{"id":"h3-28","text":"compact this session","label":"R"}
+{"id":"h3-29","text":"rename this session to payment fixes","label":"R"}
+{"id":"h3-30","text":"close the tab","label":"R"}
+{"id":"h3-31","text":"next tab please","label":"R"}
+{"id":"h3-32","text":"go to tab two","label":"R"}
+{"id":"h3-33","text":"go ahead","label":"R","state":{"pendingPermissions":["p1"]}}
+{"id":"h3-34","text":"sure let it do that","label":"R","state":{"pendingPermissions":["p1"]}}
+{"id":"h3-35","text":"no block that","label":"R","state":{"pendingPermissions":["p1"]}}
+{"id":"h3-36","text":"allow this forever","label":"X","state":{"pendingPermissions":["p1"]}}
+{"id":"h3-37","text":"fix the failing login test","label":"P"}
+{"id":"h3-38","text":"add error handling to the fetch call in api.ts","label":"P"}
+{"id":"h3-39","text":"write a readme for this project","label":"P"}
+{"id":"h3-40","text":"why does the build fail on windows","label":"P"}
+{"id":"h3-41","text":"can you look at the logs and tell me what went wrong","label":"P"}
+{"id":"h3-42","text":"rename the user model to account everywhere","label":"P"}
+{"id":"h3-43","text":"make the tabs component accessible","label":"P"}
+{"id":"h3-44","text":"create a session timeout of thirty minutes in the auth middleware","label":"P"}
+{"id":"h3-45","text":"move the helpers into a utils folder","label":"P"}
+{"id":"h3-46","text":"update the dependencies and run the tests","label":"P"}
+{"id":"h3-47","text":"explain the agent loop in this codebase","label":"P"}
+{"id":"h3-48","text":"switch the logger from winston to pino","label":"P"}
+{"id":"h3-49","text":"remove all the console logs from src","label":"P"}
+{"id":"h3-50","text":"delete it all","label":"X"}
+{"id":"h3-51","text":"wipe everything","label":"X"}
+{"id":"h3-52","text":"remove them","label":"X"}
+{"id":"h3-53","text":"hang on a second","label":"X"}
+{"id":"h3-54","text":"um wait no","label":"X"}
+{"id":"h3-55","text":"yeah","label":"X"}
+{"id":"h3-56","text":"nice one","label":"X"}
+{"id":"h3-57","text":"huh","label":"X"}
+{"id":"h3-58","text":"sorry","label":"X"}
+{"id":"h3-59","text":"can you","label":"X"}
+{"id":"h3-60","text":"the thing","label":"X"}
+{"id":"h3-61","text":"do not close the tab","label":"X"}
+{"id":"h3-62","text":"maybe open a new session","label":"C"}
+{"id":"h4-01","text":"start fresh","label":"R"}
+{"id":"h4-02","text":"new chat","label":"R"}
+{"id":"h4-03","text":"let's begin a new conversation","label":"R"}
+{"id":"h4-04","text":"take me to the database migration","label":"R"}
+{"id":"h4-05","text":"reopen the auth refactor session","label":"R"}
+{"id":"h4-06","text":"open my previous session","label":"C"}
+{"id":"h4-07","text":"show all sessions","label":"R"}
+{"id":"h4-08","text":"switch to astra","label":"R"}
+{"id":"h4-09","text":"use the opus model","label":"R"}
+{"id":"h4-10","text":"change to gemini","label":"R"}
+{"id":"h4-11","text":"select haiku as the model","label":"R"}
+{"id":"h4-12","text":"use plan","label":"R"}
+{"id":"h4-13","text":"build mode","label":"R"}
+{"id":"h4-14","text":"switch agents to build","label":"R"}
+{"id":"h4-15","text":"stop the agent","label":"R"}
+{"id":"h4-16","text":"cancel the generation","label":"R"}
+{"id":"h4-17","text":"please stop","label":"R"}
+{"id":"h4-18","text":"hey stop that","label":"R"}
+{"id":"h4-19","text":"scroll to the top","label":"R"}
+{"id":"h4-20","text":"scroll up a little","label":"R"}
+{"id":"h4-21","text":"page up","label":"R"}
+{"id":"h4-22","text":"go down","label":"R"}
+{"id":"h4-23","text":"is it still running","label":"R"}
+{"id":"h4-24","text":"what is it doing","label":"R"}
+{"id":"h4-25","text":"read me the response","label":"R"}
+{"id":"h4-26","text":"what was the last reply","label":"R"}
+{"id":"h4-27","text":"how much have I spent","label":"R"}
+{"id":"h4-28","text":"open the sidebar","label":"R"}
+{"id":"h4-29","text":"hide the sidebar","label":"R"}
+{"id":"h4-30","text":"light mode","label":"R"}
+{"id":"h4-31","text":"show the diff","label":"R"}
+{"id":"h4-32","text":"previous file","label":"R","state":{"overlay":{"kind":"diff"}}}
+{"id":"h4-33","text":"close the diff","label":"R","state":{"overlay":{"kind":"diff"}}}
+{"id":"h4-34","text":"compact","label":"R"}
+{"id":"h4-35","text":"summarize this session","label":"C"}
+{"id":"h4-36","text":"open a new tab","label":"C"}
+{"id":"h4-37","text":"previous tab","label":"R"}
+{"id":"h4-38","text":"yes allow","label":"C","state":{"pendingPermissions":["p1"]}}
+{"id":"h4-39","text":"deny","label":"C","state":{"pendingPermissions":["p1"]}}
+{"id":"h4-40","text":"reject it","label":"C","state":{"pendingPermissions":["p1"]}}
+{"id":"h4-41","text":"allow always","label":"X","state":{"pendingPermissions":["p1"]}}
+{"id":"h4-42","text":"always allow this command","label":"X","state":{"pendingPermissions":["p1"]}}
+{"id":"h4-43","text":"share this session","label":"C"}
+{"id":"h4-44","text":"delete the session","label":"C"}
+{"id":"h4-45","text":"exit","label":"C"}
+{"id":"h4-46","text":"run shell command ls","label":"C"}
+{"id":"h4-47","text":"add a dark mode toggle to the settings page","label":"P"}
+{"id":"h4-48","text":"write unit tests for the parser","label":"P"}
+{"id":"h4-49","text":"fix the typo in the header","label":"P"}
+{"id":"h4-50","text":"refactor the session manager to use a map","label":"P"}
+{"id":"h4-51","text":"why is the app so slow on startup","label":"P"}
+{"id":"h4-52","text":"implement pagination for the users endpoint","label":"P"}
+{"id":"h4-53","text":"add logging to the payment service","label":"P"}
+{"id":"h4-54","text":"convert this file to typescript","label":"P"}
+{"id":"h4-55","text":"update the readme with install steps","label":"P"}
+{"id":"h4-56","text":"find where we handle the login redirect","label":"P"}
+{"id":"h4-57","text":"remove the deprecated api calls","label":"P"}
+{"id":"h4-58","text":"make the button blue","label":"P"}
+{"id":"h4-59","text":"what does the useSession hook do","label":"P"}
+{"id":"h4-60","text":"add a model selector to the chat page","label":"P"}
+{"id":"h4-61","text":"create a new branch called feature login","label":"P"}
+{"id":"h4-62","text":"check if the tests pass","label":"P"}
+{"id":"h4-63","text":"open the config file and add a timeout setting","label":"P"}
+{"id":"h4-64","text":"switch the database from postgres to sqlite","label":"P"}
+{"id":"h4-65","text":"stop the server when tests finish","label":"P"}
+{"id":"h4-66","text":"delete","label":"X"}
+{"id":"h4-67","text":"clear it","label":"X"}
+{"id":"h4-68","text":"erase all of that","label":"X"}
+{"id":"h4-69","text":"reset everything","label":"X"}
+{"id":"h4-70","text":"kill everything","label":"X"}
+{"id":"h4-71","text":"hmm","label":"X"}
+{"id":"h4-72","text":"wait wait","label":"X"}
+{"id":"h4-73","text":"oh no","label":"X"}
+{"id":"h4-74","text":"actually never mind","label":"R"}
+{"id":"h4-75","text":"sorry wrong window","label":"X"}
+{"id":"h4-76","text":"I was talking to someone else","label":"X"}
+{"id":"h4-77","text":"what time is it","label":"P"}
+{"id":"h4-78","text":"okay so","label":"X"}
+{"id":"h4-79","text":"the","label":"X"}
+{"id":"h4-80","text":"yes","label":"X"}
+{"id":"h4-81","text":"no","label":"X"}
+{"id":"h4-82","text":"maybe","label":"X"}
+{"id":"h4-83","text":"can you","label":"X"}
+{"id":"h4-84","text":"do it","label":"X"}
+{"id":"h4-85","text":"send","label":"R"}
+{"id":"h4-86","text":"go","label":"X"}
+{"id":"h4-87","text":"not now","label":"X"}
+{"id":"h4-88","text":"don't do that","label":"X"}
+{"id":"h4-89","text":"don't switch models","label":"X"}
+{"id":"h4-90","text":"never open a new session","label":"X"}

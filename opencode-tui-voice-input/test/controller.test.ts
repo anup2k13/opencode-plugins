@@ -204,7 +204,8 @@ describe("AI cleanup (fake model, nothing leaves the test)", () => {
       await until(() => ctx.events.polishing.length > 0)
       during(ctx.controller)
     }
-    await until(() => ctx.events.inserted.length > 0 || ctx.controller.phase === "idle")
+    // Allow the configured timeout to fire before the test's own watchdog.
+    await until(() => ctx.events.inserted.length > 0 || ctx.controller.phase === "idle", (overrides.aiTimeoutMs ?? 0) + 2000)
     return ctx
   }
 

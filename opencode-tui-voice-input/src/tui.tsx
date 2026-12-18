@@ -12,6 +12,7 @@ import { buildPrompt, formatAiChoice, isLocalEndpoint, parseAiChoice, type Model
 import { errorMessage } from "./log.ts"
 import { platformKey } from "./platform.ts"
 import { resolveSettings, type Settings } from "./settings.ts"
+import { setupVoiceControl } from "./control/plugin.tsx"
 
 type Context = Plugin.Context
 type Editor = NonNullable<Context["renderer"]["currentFocusedEditor"]>
@@ -706,6 +707,18 @@ export default Plugin.define({
 
     const removeSlot = context.ui.slot({ append: "prompt.footer.status", render: () => <VoiceStatus /> })
 
+    // Hands-free voice control ("Hey OpenCode"). Inert until turned on with /voice-control.
+    const disposeVoiceControl = setupVoiceControl({
+      context,
+      settings,
+      save,
+      installer: controller.installer,
+      dictationModel: () => controller.currentModel(),
+      dictationActive: () => controller.phase !== "idle",
+      ensureDictationInstalled: () => controller.ensureInstalled(),
+      log: (level, message, extra) => controller.log[level](message, extra),
+    })
+
     controller.log.info("plugin loaded", {
       version: context.app.version,
       platform: `${process.platform}-${process.arch}`,
@@ -715,6 +728,7 @@ export default Plugin.define({
 
     return () => {
       controller.cancel()
+      disposeVoiceControl()
       removeSlot()
       renderer.off("focused_editor", onFocusedEditor)
     }

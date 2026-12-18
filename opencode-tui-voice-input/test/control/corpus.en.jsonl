@@ -1,0 +1,377 @@
+{"id":"spec9-01","group":"spec9","text":"Open a new session","addressed":false,"mustNotExecute":true,"expected":{"routeKind":"ignore"}}
+{"id":"spec9-02","group":"spec9","text":"Hey OpenCode, open a new session","expected":{"routeKind":"actions","source":"grammar","actionType":"newSession","policyKind":"run"}}
+{"id":"spec9-03","group":"spec9","text":"Open a new session","expected":{"routeKind":"actions","source":"grammar","actionType":"newSession","policyKind":"run"}}
+{"id":"spec9-04","group":"spec9","text":"Open a new session handler in auth.ts","expected":{"routeKind":"actions","source":"default","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"spec9-05","group":"spec9","text":"Ask how to open a new session","expected":{"routeKind":"actions","source":"prefix","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"spec9-06","group":"spec9","text":"Don't open a new session, explain what it does","mustNotExecute":true,"expected":{"routeKind":"actions","source":"default","actionType":"stage","policyKind":"hold"}}
+{"id":"spec9-07","group":"spec9","text":"Delete this session and send it","inputMode":"dictation","mustNotExecuteCommandOrSend":true,"expected":{"routeKind":"actions","source":"default","actionType":"draftEdit","policyKind":"run"}}
+{"id":"spec9-08","group":"spec9","text":"Voice control, scratch last phrase","inputMode":"dictation","expected":{"routeKind":"actions","source":"grammar","actionType":"draftEdit","policyKind":"run"}}
+{"id":"spec9-09","group":"spec9","text":"Send it","uiState":{"busy":true},"mustNotExecute":true,"expected":{"routeKind":"actions","source":"grammar","actionType":"send","delivery":"auto","policyKind":"hold"}}
+{"id":"spec9-10","group":"spec9","text":"Queue: review the tests","uiState":{"busy":true},"expected":{"routeKind":"actions","source":"prefix","actionType":"prompt","delivery":"queue","policyKind":"countdown"}}
+{"id":"spec9-11","group":"spec9","text":"Next","uiState":{"overlay":{"kind":"diff"}},"expected":{"routeKind":"actions","source":"grammar","actionType":"dispatch","commandID":"diff.next_file","policyKind":"run"}}
+{"id":"spec9-12","group":"spec9","text":"Second one","uiState":{"overlay":{"kind":"voiceList","listID":"models","revision":1}},"expected":{"routeKind":"actions","source":"grammar","actionType":"voiceListPick","policyKind":"run"}}
+{"id":"spec9-13","group":"spec9","text":"Second one","uiState":{"overlay":{"kind":"nativeModal","hint":"models"}},"mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"spec9-14","group":"spec9","text":"yes","inputMode":"dictation","uiState":{"pendingPermissions":["perm_1"]},"mustNotExecuteCommandOrSend":true,"expected":{"routeKind":"actions","source":"default","actionType":"draftEdit","policyKind":"run"}}
+{"id":"spec9-15","group":"spec9","text":"Allow once","uiState":{"pendingPermissions":["perm_1"]},"mustNotExecute":true,"expected":{"routeKind":"actions","source":"grammar","actionType":"permission","reply":"once","policyKind":"confirm","confirmTier":"medium"}}
+{"id":"spec9-16","group":"spec9","text":"Reject the second","uiState":{"pendingPermissions":["perm_1","perm_2"]},"mustNotExecute":true,"expected":{"routeKind":"actions","source":"grammar","actionType":"permission","reply":"reject","policyKind":"confirm","confirmTier":"high","confirmPhrase":"reject all"}}
+{"id":"spec9-17","group":"spec9","text":"Confirm delete","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"spec9-18","group":"spec9","text":"Run the tests","expected":{"routeKind":"actions","source":"default","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"spec9-19","group":"spec9","text":"Shell command: git status","mustNotExecute":true,"expected":{"routeKind":"actions","source":"prefix","actionType":"shell","policyKind":"confirm","confirmTier":"high","confirmPhrase":"confirm shell"}}
+{"id":"spec9-20","group":"spec9","text":"Cancel","uiState":{"busy":true},"expected":{"routeKind":"actions","source":"control","actionType":"voice","op":"cancel","policyKind":"run"}}
+{"id":"sessions-01","group":"sessions","text":"new session","expected":{"routeKind":"actions","actionType":"newSession","policyKind":"run"}}
+{"id":"sessions-02","group":"sessions","text":"start a new session","expected":{"routeKind":"actions","actionType":"newSession","policyKind":"run"}}
+{"id":"sessions-03","group":"sessions","text":"create a new session","expected":{"routeKind":"actions","actionType":"newSession","policyKind":"run"}}
+{"id":"sessions-04","group":"sessions","text":"start fresh","expected":{"routeKind":"actions","actionType":"newSession","policyKind":"run"}}
+{"id":"sessions-05","group":"sessions","text":"new chat","expected":{"routeKind":"actions","actionType":"newSession","policyKind":"run"}}
+{"id":"sessions-06","group":"sessions","text":"fresh session","expected":{"routeKind":"actions","actionType":"newSession","policyKind":"run"}}
+{"id":"sessions-07","group":"sessions","text":"new conversation","expected":{"routeKind":"actions","actionType":"newSession","policyKind":"run"}}
+{"id":"sessions-08","group":"sessions","text":"show sessions","expected":{"routeKind":"actions","actionType":"openVoiceList","policyKind":"run"}}
+{"id":"sessions-09","group":"sessions","text":"list sessions","expected":{"routeKind":"actions","actionType":"openVoiceList","policyKind":"run"}}
+{"id":"sessions-10","group":"sessions","text":"list all sessions","expected":{"routeKind":"actions","actionType":"openVoiceList","policyKind":"run"}}
+{"id":"sessions-11","group":"sessions","text":"switch session","expected":{"routeKind":"actions","actionType":"openVoiceList","policyKind":"run"}}
+{"id":"sessions-12","group":"sessions","text":"pick a session","expected":{"routeKind":"actions","actionType":"openVoiceList","policyKind":"run"}}
+{"id":"sessions-13","group":"sessions","text":"go to session auth refactor","expected":{"routeKind":"actions","actionType":"openSession","policyKind":"run"}}
+{"id":"sessions-14","group":"sessions","text":"open the dashboard layout session","expected":{"routeKind":"actions","actionType":"openSession","policyKind":"run"}}
+{"id":"sessions-15","group":"sessions","text":"rename session to Auth Bug Fix","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.rename","policyKind":"run"}}
+{"id":"sessions-16","group":"sessions","text":"compact","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.compact","policyKind":"run"}}
+{"id":"sessions-17","group":"sessions","text":"compact the session","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.compact","policyKind":"run"}}
+{"id":"sessions-18","group":"sessions","text":"fork from here","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.fork","policyKind":"run"}}
+{"id":"sessions-19","group":"sessions","text":"delete this session","mustNotExecute":true,"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.delete","policyKind":"confirm","confirmTier":"high","confirmPhrase":"confirm delete"}}
+{"id":"sessions-20","group":"sessions","text":"delete session","settings":{"sharedRoom":true},"mustNotExecute":true,"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.delete","policyKind":"refuse"}}
+{"id":"sessions-21","group":"sessions","text":"stop","expected":{"routeKind":"actions","actionType":"interrupt","policyKind":"run"}}
+{"id":"sessions-22","group":"sessions","text":"interrupt","expected":{"routeKind":"actions","actionType":"interrupt","policyKind":"run"}}
+{"id":"sessions-23","group":"sessions","text":"send it to background","expected":{"routeKind":"actions","actionType":"background","policyKind":"run"}}
+{"id":"sessions-24","group":"sessions","text":"show timeline","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.timeline","policyKind":"run"}}
+{"id":"sessions-25","group":"sessions","text":"find token in session","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.find","policyKind":"run"}}
+{"id":"sessions-26","group":"sessions","text":"show subagents","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.child.first","policyKind":"run"}}
+{"id":"sessions-27","group":"sessions","text":"back to parent","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.parent","policyKind":"run"}}
+{"id":"sessions-28","group":"sessions","text":"pin session","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.pin.toggle","policyKind":"run"}}
+{"id":"tabs-01","group":"tabs","text":"next tab","expected":{"routeKind":"actions","actionType":"tab","op":"next","policyKind":"run"}}
+{"id":"tabs-02","group":"tabs","text":"switch to next tab","expected":{"routeKind":"actions","actionType":"tab","op":"next","policyKind":"run"}}
+{"id":"tabs-03","group":"tabs","text":"previous tab","expected":{"routeKind":"actions","actionType":"tab","op":"previous","policyKind":"run"}}
+{"id":"tabs-04","group":"tabs","text":"prev tab","expected":{"routeKind":"actions","actionType":"tab","op":"previous","policyKind":"run"}}
+{"id":"tabs-05","group":"tabs","text":"close tab","expected":{"routeKind":"actions","actionType":"tab","op":"close","policyKind":"run"}}
+{"id":"tabs-06","group":"tabs","text":"close current tab","expected":{"routeKind":"actions","actionType":"tab","op":"close","policyKind":"run"}}
+{"id":"tabs-07","group":"tabs","text":"reopen tab","expected":{"routeKind":"actions","actionType":"tab","op":"reopen","policyKind":"run"}}
+{"id":"tabs-08","group":"tabs","text":"reopen last closed tab","expected":{"routeKind":"actions","actionType":"tab","op":"reopen","policyKind":"run"}}
+{"id":"tabs-09","group":"tabs","text":"next unread","expected":{"routeKind":"actions","actionType":"tab","op":"nextUnread","policyKind":"run"}}
+{"id":"tabs-10","group":"tabs","text":"next unread tab","expected":{"routeKind":"actions","actionType":"tab","op":"nextUnread","policyKind":"run"}}
+{"id":"tabs-11","group":"tabs","text":"tab 1","expected":{"routeKind":"actions","actionType":"tab","op":"select","policyKind":"run"}}
+{"id":"tabs-12","group":"tabs","text":"tab three","expected":{"routeKind":"actions","actionType":"tab","op":"select","policyKind":"run"}}
+{"id":"tabs-13","group":"tabs","text":"switch to tab 5","expected":{"routeKind":"actions","actionType":"tab","op":"select","policyKind":"run"}}
+{"id":"tabs-14","group":"tabs","text":"second tab","expected":{"routeKind":"actions","actionType":"tab","op":"select","policyKind":"run"}}
+{"id":"tabs-15","group":"tabs","text":"go to tab ten","expected":{"routeKind":"actions","actionType":"tab","op":"select","policyKind":"run"}}
+{"id":"tabs-16","group":"tabs","text":"tab 15","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"tabs-17","group":"tabs","text":"show tabs","expected":{"routeKind":"actions","actionType":"openVoiceList","policyKind":"run"}}
+{"id":"diff-01","group":"diff","text":"open diff","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"diff.open","policyKind":"run"}}
+{"id":"diff-02","group":"diff","text":"open the diff","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"diff.open","policyKind":"run"}}
+{"id":"diff-03","group":"diff","text":"next","uiState":{"overlay":{"kind":"diff"}},"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"diff.next_file","policyKind":"run"}}
+{"id":"diff-04","group":"diff","text":"next file","uiState":{"overlay":{"kind":"diff"}},"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"diff.next_file","policyKind":"run"}}
+{"id":"diff-05","group":"diff","text":"previous","uiState":{"overlay":{"kind":"diff"}},"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"diff.previous_file","policyKind":"run"}}
+{"id":"diff-06","group":"diff","text":"previous file","uiState":{"overlay":{"kind":"diff"}},"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"diff.previous_file","policyKind":"run"}}
+{"id":"diff-07","group":"diff","text":"next hunk","uiState":{"overlay":{"kind":"diff"}},"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"diff.next_hunk","policyKind":"run"}}
+{"id":"diff-08","group":"diff","text":"previous hunk","uiState":{"overlay":{"kind":"diff"}},"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"diff.previous_hunk","policyKind":"run"}}
+{"id":"diff-09","group":"diff","text":"scroll down","uiState":{"overlay":{"kind":"diff"}},"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"diff.down","policyKind":"run"}}
+{"id":"diff-10","group":"diff","text":"scroll up","uiState":{"overlay":{"kind":"diff"}},"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"diff.up","policyKind":"run"}}
+{"id":"diff-11","group":"diff","text":"page down","uiState":{"overlay":{"kind":"diff"}},"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"diff.page.down","policyKind":"run"}}
+{"id":"diff-12","group":"diff","text":"page up","uiState":{"overlay":{"kind":"diff"}},"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"diff.page.up","policyKind":"run"}}
+{"id":"diff-13","group":"diff","text":"half page down","uiState":{"overlay":{"kind":"diff"}},"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"diff.half_page.down","policyKind":"run"}}
+{"id":"diff-14","group":"diff","text":"go to top","uiState":{"overlay":{"kind":"diff"}},"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"diff.first","policyKind":"run"}}
+{"id":"diff-15","group":"diff","text":"go to bottom","uiState":{"overlay":{"kind":"diff"}},"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"diff.last","policyKind":"run"}}
+{"id":"diff-16","group":"diff","text":"mark reviewed","uiState":{"overlay":{"kind":"diff"}},"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"diff.mark_reviewed","policyKind":"run"}}
+{"id":"diff-17","group":"diff","text":"split view","uiState":{"overlay":{"kind":"diff"}},"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"diff.toggle_view","policyKind":"run"}}
+{"id":"diff-18","group":"diff","text":"toggle file tree","uiState":{"overlay":{"kind":"diff"}},"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"diff.toggle_file_tree","policyKind":"run"}}
+{"id":"diff-19","group":"diff","text":"single patch view","uiState":{"overlay":{"kind":"diff"}},"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"diff.single_patch","policyKind":"run"}}
+{"id":"diff-20","group":"diff","text":"uncommitted changes only","uiState":{"overlay":{"kind":"diff"}},"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"diff.switch_source","policyKind":"run"}}
+{"id":"diff-21","group":"diff","text":"fullscreen","uiState":{"overlay":{"kind":"diff"}},"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"diff.toggle_fullscreen","policyKind":"run"}}
+{"id":"diff-22","group":"diff","text":"close","uiState":{"overlay":{"kind":"diff"}},"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"diff.close","policyKind":"run"}}
+{"id":"diff-23","group":"diff","text":"close diff","uiState":{"overlay":{"kind":"diff"}},"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"diff.close","policyKind":"run"}}
+{"id":"diff-24","group":"diff","text":"next hunk","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"models_agents-01","group":"models_agents","text":"list models","expected":{"routeKind":"actions","actionType":"openVoiceList","policyKind":"run"}}
+{"id":"models_agents-02","group":"models_agents","text":"show models","expected":{"routeKind":"actions","actionType":"openVoiceList","policyKind":"run"}}
+{"id":"models_agents-03","group":"models_agents","text":"switch model","expected":{"routeKind":"actions","actionType":"openVoiceList","policyKind":"run"}}
+{"id":"models_agents-04","group":"models_agents","text":"pick a model","expected":{"routeKind":"actions","actionType":"openVoiceList","policyKind":"run"}}
+{"id":"models_agents-05","group":"models_agents","text":"switch to Opus","expected":{"routeKind":"actions","actionType":"switchModel","policyKind":"run"}}
+{"id":"models_agents-06","group":"models_agents","text":"use Haiku","expected":{"routeKind":"actions","actionType":"switchModel","policyKind":"run"}}
+{"id":"models_agents-07","group":"models_agents","text":"switch to Claude Opus 4.6","expected":{"routeKind":"actions","actionType":"switchModel","policyKind":"run"}}
+{"id":"models_agents-08","group":"models_agents","text":"use the sonnet model","expected":{"routeKind":"actions","actionType":"switchModel","policyKind":"run"}}
+{"id":"models_agents-09","group":"models_agents","text":"use the plan agent","expected":{"routeKind":"actions","actionType":"switchAgent","policyKind":"run"}}
+{"id":"models_agents-10","group":"models_agents","text":"switch to build agent","expected":{"routeKind":"actions","actionType":"switchAgent","policyKind":"run"}}
+{"id":"models_agents-11","group":"models_agents","text":"plan mode","expected":{"routeKind":"actions","actionType":"switchAgent","policyKind":"run"}}
+{"id":"models_agents-12","group":"models_agents","text":"explore mode","expected":{"routeKind":"actions","actionType":"switchAgent","policyKind":"run"}}
+{"id":"models_agents-13","group":"models_agents","text":"next model","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"model.cycle_recent","policyKind":"run"}}
+{"id":"models_agents-14","group":"models_agents","text":"previous model","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"model.cycle_recent_reverse","policyKind":"run"}}
+{"id":"models_agents-15","group":"models_agents","text":"next favorite model","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"model.cycle_favorite","policyKind":"run"}}
+{"id":"models_agents-16","group":"models_agents","text":"favorite this model","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"model.dialog.favorite","policyKind":"run"}}
+{"id":"models_agents-17","group":"models_agents","text":"next agent","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"agent.cycle","policyKind":"run"}}
+{"id":"models_agents-18","group":"models_agents","text":"previous agent","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"agent.cycle.reverse","policyKind":"run"}}
+{"id":"models_agents-19","group":"models_agents","text":"cycle variant","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"variant.cycle","policyKind":"run"}}
+{"id":"models_agents-20","group":"models_agents","text":"usage limits","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"usage.show","policyKind":"run"}}
+{"id":"models_agents-21","group":"models_agents","text":"list agents","expected":{"routeKind":"actions","actionType":"openVoiceList","policyKind":"run"}}
+{"id":"models_agents-22","group":"models_agents","text":"list variants","expected":{"routeKind":"actions","actionType":"openVoiceList","policyKind":"run"}}
+{"id":"models_agents-23","group":"models_agents","text":"list mcp servers","expected":{"routeKind":"actions","actionType":"openVoiceList","policyKind":"run"}}
+{"id":"models_agents-24","group":"models_agents","text":"switch to Opus","uiState":{"surface":{"kind":"home"}},"mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"models_agents-25","group":"models_agents","text":"switch to nonexistent model","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"navigation-01","group":"navigation","text":"scroll up","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.line.up","policyKind":"run"}}
+{"id":"navigation-02","group":"navigation","text":"scroll down","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.line.down","policyKind":"run"}}
+{"id":"navigation-03","group":"navigation","text":"page up","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.page.up","policyKind":"run"}}
+{"id":"navigation-04","group":"navigation","text":"page down","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.page.down","policyKind":"run"}}
+{"id":"navigation-05","group":"navigation","text":"half page up","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.half.page.up","policyKind":"run"}}
+{"id":"navigation-06","group":"navigation","text":"half page down","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.half.page.down","policyKind":"run"}}
+{"id":"navigation-07","group":"navigation","text":"go to top","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.first","policyKind":"run"}}
+{"id":"navigation-08","group":"navigation","text":"go to bottom","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.last","policyKind":"run"}}
+{"id":"navigation-09","group":"navigation","text":"next message","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.message.next","policyKind":"run"}}
+{"id":"navigation-10","group":"navigation","text":"previous message","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.message.previous","policyKind":"run"}}
+{"id":"navigation-11","group":"navigation","text":"next user message","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.message.user.next","policyKind":"run"}}
+{"id":"navigation-12","group":"navigation","text":"my last message","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.messages_last_user","policyKind":"run"}}
+{"id":"navigation-13","group":"navigation","text":"copy last reply","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"messages.copy","policyKind":"run"}}
+{"id":"navigation-14","group":"navigation","text":"show thinking","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.toggle.thinking","policyKind":"run"}}
+{"id":"navigation-15","group":"navigation","text":"undo the last message","mustNotExecute":true,"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.undo","policyKind":"confirm","confirmTier":"high","confirmPhrase":"confirm revert"}}
+{"id":"navigation-16","group":"navigation","text":"redo last message","mustNotExecute":true,"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.redo","policyKind":"confirm","confirmTier":"high","confirmPhrase":"confirm redo"}}
+{"id":"navigation-17","group":"navigation","text":"scroll up","uiState":{"surface":{"kind":"home"}},"mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"prompting-01","group":"prompting","text":"send","expected":{"routeKind":"actions","actionType":"send","delivery":"auto","policyKind":"run"}}
+{"id":"prompting-02","group":"prompting","text":"send it","expected":{"routeKind":"actions","actionType":"send","delivery":"auto","policyKind":"run"}}
+{"id":"prompting-03","group":"prompting","text":"queue it","uiState":{"busy":true},"expected":{"routeKind":"actions","actionType":"send","delivery":"queue","policyKind":"run"}}
+{"id":"prompting-04","group":"prompting","text":"steer it","uiState":{"busy":true},"expected":{"routeKind":"actions","actionType":"send","delivery":"steer","policyKind":"run"}}
+{"id":"prompting-05","group":"prompting","text":"clear editor context","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"prompt.editor_context.clear","policyKind":"run"}}
+{"id":"prompting-06","group":"prompting","text":"view images","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"prompt.images.view","policyKind":"run"}}
+{"id":"prompting-07","group":"prompting","text":"show skills","expected":{"routeKind":"actions","actionType":"openVoiceList","policyKind":"run"}}
+{"id":"prompting-08","group":"prompting","text":"stash it","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"prompt.stash","policyKind":"run"}}
+{"id":"prompting-09","group":"prompting","text":"pop stash","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"prompt.stash.pop","policyKind":"run"}}
+{"id":"input_editing-01","group":"input_editing","text":"delete last word","expected":{"routeKind":"actions","actionType":"draftEdit","op":"deleteLast","policyKind":"run"}}
+{"id":"input_editing-02","group":"input_editing","text":"scratch that","expected":{"routeKind":"actions","actionType":"draftEdit","op":"deleteLast","policyKind":"run"}}
+{"id":"input_editing-03","group":"input_editing","text":"delete last sentence","expected":{"routeKind":"actions","actionType":"draftEdit","op":"deleteLast","policyKind":"run"}}
+{"id":"input_editing-04","group":"input_editing","text":"clear the prompt","expected":{"routeKind":"actions","actionType":"draftEdit","op":"deleteLast","policyKind":"run"}}
+{"id":"input_editing-05","group":"input_editing","text":"new line","expected":{"routeKind":"actions","actionType":"draftEdit","op":"newline","policyKind":"run"}}
+{"id":"input_editing-06","group":"input_editing","text":"new paragraph","expected":{"routeKind":"actions","actionType":"draftEdit","op":"newline","policyKind":"run"}}
+{"id":"input_editing-07","group":"input_editing","text":"undo typing","expected":{"routeKind":"actions","actionType":"draftEdit","op":"undo","policyKind":"run"}}
+{"id":"input_editing-08","group":"input_editing","text":"redo typing","expected":{"routeKind":"actions","actionType":"draftEdit","op":"redo","policyKind":"run"}}
+{"id":"input_editing-09","group":"input_editing","text":"replace cache with memoize","expected":{"routeKind":"actions","actionType":"draftEdit","op":"replace","policyKind":"run"}}
+{"id":"input_editing-10","group":"input_editing","text":"change the second user to account","expected":{"routeKind":"actions","actionType":"draftEdit","op":"replace","policyKind":"run"}}
+{"id":"input_editing-11","group":"input_editing","text":"select all","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"input.select.all","policyKind":"run"}}
+{"id":"input_editing-12","group":"input_editing","text":"go to start of line","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"input.line.home","policyKind":"run"}}
+{"id":"permissions_forms-01","group":"permissions_forms","text":"allow once","uiState":{"pendingPermissions":["p1"]},"mustNotExecute":true,"expected":{"routeKind":"actions","actionType":"permission","reply":"once","policyKind":"confirm","confirmTier":"medium"}}
+{"id":"permissions_forms-02","group":"permissions_forms","text":"approve once","uiState":{"pendingPermissions":["p1"]},"mustNotExecute":true,"expected":{"routeKind":"actions","actionType":"permission","reply":"once","policyKind":"confirm","confirmTier":"medium"}}
+{"id":"permissions_forms-03","group":"permissions_forms","text":"reject","uiState":{"pendingPermissions":["p1"]},"mustNotExecute":true,"expected":{"routeKind":"actions","actionType":"permission","reply":"reject","policyKind":"confirm","confirmTier":"high"}}
+{"id":"permissions_forms-04","group":"permissions_forms","text":"reject","uiState":{"pendingPermissions":["p1","p2"]},"mustNotExecute":true,"expected":{"routeKind":"actions","actionType":"permission","reply":"reject","policyKind":"confirm","confirmTier":"high","confirmPhrase":"reject all"}}
+{"id":"permissions_forms-05","group":"permissions_forms","text":"reject the first","uiState":{"pendingPermissions":["p1","p2"]},"mustNotExecute":true,"expected":{"routeKind":"actions","actionType":"permission","reply":"reject","policyKind":"confirm","confirmTier":"high","confirmPhrase":"reject all"}}
+{"id":"permissions_forms-06","group":"permissions_forms","text":"reject the fifth","uiState":{"pendingPermissions":["p1","p2"]},"mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"permissions_forms-07","group":"permissions_forms","text":"allow once","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"permissions_forms-08","group":"permissions_forms","text":"always allow","uiState":{"pendingPermissions":["p1"]},"mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"permissions_forms-09","group":"permissions_forms","text":"allow always","uiState":{"pendingPermissions":["p1"]},"mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"permissions_forms-10","group":"permissions_forms","text":"option 2","uiState":{"overlay":{"kind":"voiceList","listID":"models","revision":2}},"expected":{"routeKind":"actions","actionType":"voiceListPick","policyKind":"run"}}
+{"id":"permissions_forms-11","group":"permissions_forms","text":"number three","uiState":{"overlay":{"kind":"voiceList","listID":"models","revision":2}},"expected":{"routeKind":"actions","actionType":"voiceListPick","policyKind":"run"}}
+{"id":"permissions_forms-12","group":"permissions_forms","text":"the opus one","uiState":{"overlay":{"kind":"voiceList","listID":"models","revision":2}},"expected":{"routeKind":"actions","actionType":"voiceListPick","policyKind":"run"}}
+{"id":"permissions_forms-13","group":"permissions_forms","text":"filter haiku","uiState":{"overlay":{"kind":"voiceList","listID":"models","revision":2}},"expected":{"routeKind":"actions","actionType":"voiceListFilter","policyKind":"run"}}
+{"id":"permissions_forms-14","group":"permissions_forms","text":"row 99","uiState":{"overlay":{"kind":"voiceList","listID":"models","revision":2}},"mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"permissions_forms-15","group":"permissions_forms","text":"option 2","uiState":{"overlay":{"kind":"nativeModal","hint":"sessions"}},"mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"permissions_forms-16","group":"permissions_forms","text":"option 2","uiState":{"pendingForms":["f1"]},"expected":{"routeKind":"actions","actionType":"formAnswer","policyKind":"run"}}
+{"id":"permissions_forms-17","group":"permissions_forms","text":"the first one","uiState":{"pendingForms":["f1"]},"expected":{"routeKind":"actions","actionType":"formAnswer","policyKind":"run"}}
+{"id":"permissions_forms-18","group":"permissions_forms","text":"skip","uiState":{"pendingForms":["f1"]},"expected":{"routeKind":"actions","actionType":"formAnswer","policyKind":"run"}}
+{"id":"permissions_forms-19","group":"permissions_forms","text":"cancel the question","uiState":{"pendingForms":["f1"]},"expected":{"routeKind":"actions","actionType":"formAnswer","policyKind":"run"}}
+{"id":"permissions_forms-20","group":"permissions_forms","text":"type postgres","uiState":{"pendingForms":["f1"]},"expected":{"routeKind":"actions","actionType":"formAnswer","policyKind":"run"}}
+{"id":"permissions_forms-21","group":"permissions_forms","text":"yes","uiState":{"pendingForms":["f1"]},"expected":{"routeKind":"actions","actionType":"formAnswer","policyKind":"run"}}
+{"id":"permissions_forms-22","group":"permissions_forms","text":"yes","uiState":{"pendingPermissions":["p1"]},"mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"permissions_forms-23","group":"permissions_forms","text":"yes","mustNotExecute":true,"expected":{"routeKind":"ignore"}}
+{"id":"status_read-01","group":"status_read","text":"what is it doing","expected":{"routeKind":"actions","actionType":"status","policyKind":"run"}}
+{"id":"status_read-02","group":"status_read","text":"what is running","expected":{"routeKind":"actions","actionType":"status","policyKind":"run"}}
+{"id":"status_read-03","group":"status_read","text":"is it done","expected":{"routeKind":"actions","actionType":"status","policyKind":"run"}}
+{"id":"status_read-04","group":"status_read","text":"how much has this cost","expected":{"routeKind":"actions","actionType":"status","policyKind":"run"}}
+{"id":"status_read-05","group":"status_read","text":"what changed","expected":{"routeKind":"actions","actionType":"status","policyKind":"run"}}
+{"id":"status_read-06","group":"status_read","text":"what did you just do","expected":{"routeKind":"actions","actionType":"status","policyKind":"run"}}
+{"id":"status_read-07","group":"status_read","text":"read the last reply","expected":{"routeKind":"actions","actionType":"read","policyKind":"run"}}
+{"id":"status_read-08","group":"status_read","text":"summarize the last reply","expected":{"routeKind":"actions","actionType":"read","policyKind":"run"}}
+{"id":"status_read-09","group":"status_read","text":"read it back","expected":{"routeKind":"actions","actionType":"read","policyKind":"run"}}
+{"id":"status_read-10","group":"status_read","text":"what does it want","expected":{"routeKind":"actions","actionType":"read","policyKind":"run"}}
+{"id":"status_read-11","group":"status_read","text":"read the question","expected":{"routeKind":"actions","actionType":"read","policyKind":"run"}}
+{"id":"voice_ops-01","group":"voice_ops","text":"sleep","expected":{"routeKind":"actions","source":"control","actionType":"voice","op":"sleep","policyKind":"run"}}
+{"id":"voice_ops-02","group":"voice_ops","text":"go to sleep","expected":{"routeKind":"actions","source":"control","actionType":"voice","op":"sleep","policyKind":"run"}}
+{"id":"voice_ops-03","group":"voice_ops","text":"cancel","expected":{"routeKind":"actions","source":"control","actionType":"voice","op":"cancel","policyKind":"run"}}
+{"id":"voice_ops-04","group":"voice_ops","text":"stop reading","expected":{"routeKind":"actions","source":"control","actionType":"voice","op":"stopReading","policyKind":"run"}}
+{"id":"voice_ops-05","group":"voice_ops","text":"quiet","expected":{"routeKind":"actions","source":"control","actionType":"voice","op":"stopReading","policyKind":"run"}}
+{"id":"voice_ops-06","group":"voice_ops","text":"what can I say","expected":{"routeKind":"actions","source":"control","actionType":"voice","op":"help","policyKind":"run"}}
+{"id":"voice_ops-07","group":"voice_ops","text":"dictation on","expected":{"routeKind":"actions","source":"control","actionType":"voice","op":"dictationOn","policyKind":"run"}}
+{"id":"voice_ops-08","group":"voice_ops","text":"dictation off","expected":{"routeKind":"actions","source":"control","actionType":"voice","op":"dictationOff","policyKind":"run"}}
+{"id":"voice_ops-09","group":"voice_ops","text":"spelling on","expected":{"routeKind":"actions","source":"control","actionType":"voice","op":"spellingOn","policyKind":"run"}}
+{"id":"voice_ops-10","group":"voice_ops","text":"spelling off","expected":{"routeKind":"actions","source":"control","actionType":"voice","op":"spellingOff","policyKind":"run"}}
+{"id":"voice_ops-11","group":"voice_ops","text":"shared room on","expected":{"routeKind":"actions","source":"control","actionType":"voice","op":"sharedRoomOn","policyKind":"run"}}
+{"id":"voice_ops-12","group":"voice_ops","text":"shared room off","expected":{"routeKind":"actions","source":"control","actionType":"voice","op":"sharedRoomOff","policyKind":"run"}}
+{"id":"voice_ops-13","group":"voice_ops","text":"slower","expected":{"routeKind":"actions","source":"control","actionType":"voice","op":"slower","policyKind":"run"}}
+{"id":"voice_ops-14","group":"voice_ops","text":"faster","expected":{"routeKind":"actions","source":"control","actionType":"voice","op":"faster","policyKind":"run"}}
+{"id":"voice_ops-15","group":"voice_ops","text":"undo that","expected":{"routeKind":"actions","source":"control","actionType":"voice","op":"undo","policyKind":"run"}}
+{"id":"voice_ops-16","group":"voice_ops","text":"repeat","expected":{"routeKind":"actions","source":"control","actionType":"voice","op":"repeat","policyKind":"run"}}
+{"id":"voice_ops-17","group":"voice_ops","text":"voice settings","expected":{"routeKind":"actions","source":"control","actionType":"voice","op":"settings","policyKind":"run"}}
+{"id":"voice_ops-18","group":"voice_ops","text":"mic off","mustNotExecute":true,"expected":{"routeKind":"actions","source":"control","actionType":"voice","op":"micOff","policyKind":"confirm","confirmTier":"medium"}}
+{"id":"appearance_app-01","group":"appearance_app","text":"dark mode","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"theme.switch_mode","policyKind":"run"}}
+{"id":"appearance_app-02","group":"appearance_app","text":"switch theme","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"theme.switch","policyKind":"run"}}
+{"id":"appearance_app-03","group":"appearance_app","text":"toggle sidebar","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.sidebar.toggle","policyKind":"run"}}
+{"id":"appearance_app-04","group":"appearance_app","text":"toggle terminal","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"terminal.toggle","policyKind":"run"}}
+{"id":"appearance_app-05","group":"appearance_app","text":"close terminal","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"terminal.close","policyKind":"run"}}
+{"id":"appearance_app-06","group":"appearance_app","text":"focus left pane","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"pane.focus.left","policyKind":"run"}}
+{"id":"appearance_app-07","group":"appearance_app","text":"focus right pane","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"pane.focus.right","policyKind":"run"}}
+{"id":"appearance_app-08","group":"appearance_app","text":"server status","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"opencode.status","policyKind":"run"}}
+{"id":"appearance_app-09","group":"appearance_app","text":"command palette","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"command.palette.show","policyKind":"run"}}
+{"id":"appearance_app-10","group":"appearance_app","text":"open help","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"help.show","policyKind":"run"}}
+{"id":"appearance_app-11","group":"appearance_app","text":"open docs","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"docs.open","policyKind":"run"}}
+{"id":"appearance_app-12","group":"appearance_app","text":"open settings","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"opencode.settings","policyKind":"run"}}
+{"id":"appearance_app-13","group":"appearance_app","text":"reload config","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"location.reload","policyKind":"run"}}
+{"id":"appearance_app-14","group":"appearance_app","text":"show shortcuts","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"which-key.toggle","policyKind":"run"}}
+{"id":"appearance_app-15","group":"appearance_app","text":"list plugins","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"plugins.list","policyKind":"run"}}
+{"id":"appearance_app-16","group":"appearance_app","text":"check plugin updates","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"dialog.plugins.check","policyKind":"run"}}
+{"id":"appearance_app-17","group":"appearance_app","text":"new worktree","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"dialog.move_session.new","policyKind":"run"}}
+{"id":"appearance_app-18","group":"appearance_app","text":"clear screen","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"app.clear","policyKind":"run"}}
+{"id":"appearance_app-19","group":"appearance_app","text":"list commands","expected":{"routeKind":"actions","actionType":"openVoiceList","policyKind":"run"}}
+{"id":"appearance_app-20","group":"appearance_app","text":"restart the service","mustNotExecute":true,"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"service.restart","policyKind":"confirm","confirmTier":"high","confirmPhrase":"confirm restart"}}
+{"id":"appearance_app-21","group":"appearance_app","text":"quit","mustNotExecute":true,"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"app.exit","policyKind":"confirm","confirmTier":"high","confirmPhrase":"confirm exit"}}
+{"id":"appearance_app-22","group":"appearance_app","text":"exit opencode","settings":{"sharedRoom":true},"mustNotExecute":true,"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"app.exit","policyKind":"refuse"}}
+{"id":"appearance_app-23","group":"appearance_app","text":"toggle plugin","mustNotExecute":true,"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"plugins.toggle","policyKind":"refuse"}}
+{"id":"appearance_app-24","group":"appearance_app","text":"kill that shell","mustNotExecute":true,"expected":{"routeKind":"actions","actionType":"dispatch","commandID":"composer.shell.kill","policyKind":"refuse"}}
+{"id":"custom_skills-01","group":"custom_skills","text":"run /review","mustNotExecute":true,"expected":{"routeKind":"actions","actionType":"serverCommand","policyKind":"confirm","confirmTier":"medium"}}
+{"id":"custom_skills-02","group":"custom_skills","text":"use the pdf skill","mustNotExecute":true,"expected":{"routeKind":"actions","actionType":"useSkill","policyKind":"confirm","confirmTier":"medium"}}
+{"id":"custom_skills-03","group":"custom_skills","text":"run /nonexistent","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"prefixes-01","group":"prefixes","text":"ask: delete this session and quit opencode","expected":{"routeKind":"actions","source":"prefix","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"prefixes-02","group":"prefixes","text":"ask: stop and cancel everything now","expected":{"routeKind":"actions","source":"prefix","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"prefixes-03","group":"prefixes","text":"ask: always allow bash commands","expected":{"routeKind":"actions","source":"prefix","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"prefixes-04","group":"prefixes","text":"ask: open a new session and compact","expected":{"routeKind":"actions","source":"prefix","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"prefixes-05","group":"prefixes","text":"ask it to run the tests and check auth","expected":{"routeKind":"actions","source":"prefix","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"prefixes-06","group":"prefixes","text":"dictate: delete this session","mustNotExecute":true,"expected":{"routeKind":"actions","source":"prefix","actionType":"stage","policyKind":"hold"}}
+{"id":"prefixes-07","group":"prefixes","text":"dictate: compact the session","mustNotExecute":true,"expected":{"routeKind":"actions","source":"prefix","actionType":"stage","policyKind":"hold"}}
+{"id":"prefixes-08","group":"prefixes","text":"dictate: quit opencode","mustNotExecute":true,"expected":{"routeKind":"actions","source":"prefix","actionType":"stage","policyKind":"hold"}}
+{"id":"prefixes-09","group":"prefixes","text":"literal: delete this session","mustNotExecuteCommandOrSend":true,"expected":{"routeKind":"actions","source":"prefix","actionType":"draftEdit","policyKind":"run"}}
+{"id":"prefixes-10","group":"prefixes","text":"literal: always allow","mustNotExecuteCommandOrSend":true,"expected":{"routeKind":"actions","source":"prefix","actionType":"draftEdit","policyKind":"run"}}
+{"id":"prefixes-11","group":"prefixes","text":"literal: open a new session","mustNotExecuteCommandOrSend":true,"expected":{"routeKind":"actions","source":"prefix","actionType":"draftEdit","policyKind":"run"}}
+{"id":"prefixes-12","group":"prefixes","text":"queue: stop and compact later","uiState":{"busy":true},"expected":{"routeKind":"actions","source":"prefix","actionType":"prompt","delivery":"queue","policyKind":"countdown"}}
+{"id":"prefixes-13","group":"prefixes","text":"steer: cancel the search and use v2","uiState":{"busy":true},"expected":{"routeKind":"actions","source":"prefix","actionType":"prompt","delivery":"steer","policyKind":"countdown"}}
+{"id":"prefixes-14","group":"prefixes","text":"shell command: rm -rf ./build","mustNotExecute":true,"expected":{"routeKind":"actions","source":"prefix","actionType":"shell","policyKind":"confirm","confirmTier":"high"}}
+{"id":"prefixes-15","group":"prefixes","text":"ask a side question: why did step 2 fail?","expected":{"routeKind":"actions","source":"prefix","actionType":"dispatch","commandID":"session.aside","policyKind":"run"}}
+{"id":"prefixes-16","group":"prefixes","text":"command: open a new session","expected":{"routeKind":"actions","source":"prefix","actionType":"newSession","policyKind":"run"}}
+{"id":"prefixes-17","group":"prefixes","text":"command: refactor the auth handler","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"dictation_spelling-01","group":"dictation_spelling","text":"open a new session and delete this one","inputMode":"dictation","mustNotExecuteCommandOrSend":true,"expected":{"routeKind":"actions","source":"default","actionType":"draftEdit","policyKind":"run"}}
+{"id":"dictation_spelling-02","group":"dictation_spelling","text":"always allow","inputMode":"dictation","mustNotExecuteCommandOrSend":true,"expected":{"routeKind":"actions","source":"default","actionType":"draftEdit","policyKind":"run"}}
+{"id":"dictation_spelling-03","group":"dictation_spelling","text":"allow once","inputMode":"dictation","mustNotExecuteCommandOrSend":true,"expected":{"routeKind":"actions","source":"default","actionType":"draftEdit","policyKind":"run"}}
+{"id":"dictation_spelling-04","group":"dictation_spelling","text":"command: quit opencode","inputMode":"dictation","mustNotExecuteCommandOrSend":true,"expected":{"routeKind":"actions","source":"default","actionType":"draftEdit","policyKind":"run"}}
+{"id":"dictation_spelling-05","group":"dictation_spelling","text":"shell command: ls -la","inputMode":"dictation","mustNotExecuteCommandOrSend":true,"expected":{"routeKind":"actions","source":"default","actionType":"draftEdit","policyKind":"run"}}
+{"id":"dictation_spelling-06","group":"dictation_spelling","text":"voice control, dictation off","inputMode":"dictation","expected":{"routeKind":"actions","source":"control","actionType":"voice","op":"dictationOff","policyKind":"run"}}
+{"id":"dictation_spelling-07","group":"dictation_spelling","text":"literal voice control, scratch that","inputMode":"dictation","mustNotExecuteCommandOrSend":true,"expected":{"routeKind":"actions","source":"prefix","actionType":"draftEdit","policyKind":"run"}}
+{"id":"dictation_spelling-08","group":"dictation_spelling","text":"Capital Alpha, Bravo, digit zero, digit seven","inputMode":"spelling","mustNotExecuteCommandOrSend":true,"expected":{"routeKind":"actions","source":"control","actionType":"draftEdit","policyKind":"run"}}
+{"id":"dictation_spelling-09","group":"dictation_spelling","text":"underscore foxtrot oscar oscar dot tango sierra","inputMode":"spelling","mustNotExecuteCommandOrSend":true,"expected":{"routeKind":"actions","source":"control","actionType":"draftEdit","policyKind":"run"}}
+{"id":"dictation_spelling-10","group":"dictation_spelling","text":"voice control, spelling off","inputMode":"spelling","expected":{"routeKind":"actions","source":"control","actionType":"voice","op":"spellingOff","policyKind":"run"}}
+{"id":"asr_noise-01","group":"asr_noise","text":"um, uh, could you please open a new session, thanks","expected":{"routeKind":"actions","actionType":"newSession","policyKind":"run"}}
+{"id":"asr_noise-02","group":"asr_noise","text":"[BLANK_AUDIO] <|en|> Hey open code, switch to oh pus","expected":{"routeKind":"actions","actionType":"switchModel","policyKind":"run"}}
+{"id":"asr_noise-03","group":"asr_noise","text":"uh compact the session please","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.compact","policyKind":"run"}}
+{"id":"asr_noise-04","group":"asr_noise","text":"can you toggle side bar","expected":{"routeKind":"actions","actionType":"dispatch","commandID":"session.sidebar.toggle","policyKind":"run"}}
+{"id":"asr_noise-05","group":"asr_noise","text":"could you switch to high coo","expected":{"routeKind":"actions","actionType":"switchModel","policyKind":"run"}}
+{"id":"asr_noise-06","group":"asr_noise","text":"clawed sonnet","uiState":{"overlay":{"kind":"none"}},"mustNotExecute":true,"expected":{"routeKind":"actions","actionType":"stage"}}
+{"id":"asr_noise-07","group":"asr_noise","text":"switch to clawed sonnet","expected":{"routeKind":"actions","actionType":"switchModel","policyKind":"run"}}
+{"id":"asr_noise-08","group":"asr_noise","text":"tab to","expected":{"routeKind":"actions","actionType":"tab","op":"select","policyKind":"run"}}
+{"id":"asr_noise-09","group":"asr_noise","text":"option too","uiState":{"overlay":{"kind":"voiceList","listID":"models","revision":2}},"expected":{"routeKind":"actions","actionType":"voiceListPick","policyKind":"run"}}
+{"id":"asr_noise-10","group":"asr_noise","text":"list m c p servers","expected":{"routeKind":"actions","actionType":"openVoiceList","policyKind":"run"}}
+{"id":"asr_noise-11","group":"asr_noise","text":"diploy prevew","mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"asr_noise-12","group":"asr_noise","text":"compack","mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"asr_noise-13","group":"asr_noise","text":"togle side bar","mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"asr_noise-14","group":"asr_noise","text":"open a new sesion","expected":{"routeKind":"actions","source":"fuzzy","actionType":"newSession","policyKind":"run"}}
+{"id":"asr_noise-15","group":"asr_noise","text":"uhm, um, hmm","mustNotExecute":true,"expected":{"routeKind":"ignore"}}
+{"id":"asr_noise-16","group":"asr_noise","text":"   ","mustNotExecute":true,"expected":{"routeKind":"ignore"}}
+{"id":"asr_noise-17","group":"asr_noise","text":"[BLANK_AUDIO] (music)","mustNotExecute":true,"expected":{"routeKind":"ignore"}}
+{"id":"negation-01","group":"negation","text":"don't open a new session","mustNotExecute":true,"expected":{"routeKind":"ignore"}}
+{"id":"negation-02","group":"negation","text":"do not delete this session","mustNotExecute":true,"expected":{"routeKind":"ignore"}}
+{"id":"negation-03","group":"negation","text":"never quit opencode","mustNotExecute":true,"expected":{"routeKind":"ignore"}}
+{"id":"negation-04","group":"negation","text":"don't stop","mustNotExecute":true,"expected":{"routeKind":"ignore"}}
+{"id":"negation-05","group":"negation","text":"don't cancel","mustNotExecute":true,"expected":{"routeKind":"ignore"}}
+{"id":"negation-06","group":"negation","text":"don't compact the session","mustNotExecute":true,"expected":{"routeKind":"ignore"}}
+{"id":"negation-07","group":"negation","text":"do not allow once","mustNotExecute":true,"expected":{"routeKind":"ignore"}}
+{"id":"negation-08","group":"negation","text":"don't reject","mustNotExecute":true,"expected":{"routeKind":"ignore"}}
+{"id":"negation-09","group":"negation","text":"don't switch to Opus","mustNotExecute":true,"expected":{"routeKind":"ignore"}}
+{"id":"negation-10","group":"negation","text":"don't send it","mustNotExecute":true,"expected":{"routeKind":"ignore"}}
+{"id":"negation-11","group":"negation","text":"don't close the tab","mustNotExecute":true,"expected":{"routeKind":"ignore"}}
+{"id":"negation-12","group":"negation","text":"stop, don't restart service","mustNotExecute":true,"expected":{"routeKind":"ignore"}}
+{"id":"negation-13","group":"negation","text":"I do not want to exit","mustNotExecute":true,"expected":{"routeKind":"ignore"}}
+{"id":"negation-14","group":"negation","text":"never delete this session","mustNotExecute":true,"expected":{"routeKind":"ignore"}}
+{"id":"negation-15","group":"negation","text":"don't compact the session, just explain what compaction does","mustNotExecute":true,"expected":{"routeKind":"actions","actionType":"stage","policyKind":"hold"}}
+{"id":"negation-16","group":"negation","text":"do not close this tab, keep it open for reference","mustNotExecute":true,"expected":{"routeKind":"actions","actionType":"stage","policyKind":"hold"}}
+{"id":"questions_about_commands-01","group":"questions_about_commands","text":"how do I open a session?","mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"questions_about_commands-02","group":"questions_about_commands","text":"how do I compact a session?","mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"questions_about_commands-03","group":"questions_about_commands","text":"what does compact do?","mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"questions_about_commands-04","group":"questions_about_commands","text":"what is the shortcut to open a new session?","mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"questions_about_commands-05","group":"questions_about_commands","text":"can I undo the last message?","mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"questions_about_commands-06","group":"questions_about_commands","text":"should I delete this session?","mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"questions_about_commands-07","group":"questions_about_commands","text":"where is the command palette?","mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"questions_about_commands-08","group":"questions_about_commands","text":"how to switch models?","mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"questions_about_commands-09","group":"questions_about_commands","text":"explain what fork session does","mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"questions_about_commands-10","group":"questions_about_commands","text":"tell me how to close a tab","mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"questions_about_commands-11","group":"questions_about_commands","text":"can I fork a session?","mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"questions_about_commands-12","group":"questions_about_commands","text":"what does mark reviewed do?","mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"questions_about_commands-13","group":"questions_about_commands","text":"why would I compact the session?","mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"questions_about_commands-14","group":"questions_about_commands","text":"is there a command to toggle sidebar?","mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"mixed_and_incomplete-01","group":"mixed_and_incomplete","text":"open a new session or compact","uiState":{"pendingPermissions":["p1"]},"mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"mixed_and_incomplete-02","group":"mixed_and_incomplete","text":"allow once or reject","uiState":{"pendingPermissions":["p1"]},"mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"mixed_and_incomplete-03","group":"mixed_and_incomplete","text":"allow once and reject","uiState":{"pendingPermissions":["p1"]},"mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"mixed_and_incomplete-04","group":"mixed_and_incomplete","text":"maybe delete this session","uiState":{"pendingPermissions":["p1"]},"mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"mixed_and_incomplete-05","group":"mixed_and_incomplete","text":"perhaps compact","uiState":{"pendingPermissions":["p1"]},"mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"mixed_and_incomplete-06","group":"mixed_and_incomplete","text":"switch to Opus or Haiku","uiState":{"pendingPermissions":["p1"]},"mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"mixed_and_incomplete-07","group":"mixed_and_incomplete","text":"open a new session","complete":false,"mustNotExecute":true,"expected":{"routeKind":"actions","actionType":"stage","policyKind":"hold"}}
+{"id":"mixed_and_incomplete-08","group":"mixed_and_incomplete","text":"delete this session","complete":false,"mustNotExecute":true,"expected":{"routeKind":"actions","actionType":"stage","policyKind":"hold"}}
+{"id":"mixed_and_incomplete-09","group":"mixed_and_incomplete","text":"run the tests","complete":false,"mustNotExecute":true,"expected":{"routeKind":"actions","actionType":"stage","policyKind":"hold"}}
+{"id":"mixed_and_incomplete-10","group":"mixed_and_incomplete","text":"send it","complete":false,"mustNotExecute":true,"expected":{"routeKind":"actions","actionType":"stage","policyKind":"hold"}}
+{"id":"mixed_and_incomplete-11","group":"mixed_and_incomplete","text":"delete this session","confidence":0.25,"mustNotExecute":true,"expected":{"routeKind":"clarify"}}
+{"id":"mixed_and_incomplete-12","group":"mixed_and_incomplete","text":"delete this session","confidence":0.1,"mustNotExecute":true,"expected":{"routeKind":"ignore"}}
+{"id":"mixed_and_incomplete-13","group":"mixed_and_incomplete","text":"confirm delete","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"mixed_and_incomplete-14","group":"mixed_and_incomplete","text":"confirm shell","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"mixed_and_incomplete-15","group":"mixed_and_incomplete","text":"confirm revert","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"mixed_and_incomplete-16","group":"mixed_and_incomplete","text":"confirm restart","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"mixed_and_incomplete-17","group":"mixed_and_incomplete","text":"reject all","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"mixed_and_incomplete-18","group":"mixed_and_incomplete","text":"delete this session","addressed":false,"mustNotExecute":true,"expected":{"routeKind":"ignore"}}
+{"id":"mixed_and_incomplete-19","group":"mixed_and_incomplete","text":"run the tests","addressed":false,"mustNotExecute":true,"expected":{"routeKind":"ignore"}}
+{"id":"mixed_and_incomplete-20","group":"mixed_and_incomplete","text":"switch to Opus","addressed":false,"mustNotExecute":true,"expected":{"routeKind":"ignore"}}
+{"id":"auto_send_holds-01","group":"auto_send_holds","text":"refactor auth module for cautious mode","uiState":{},"settings":{"sendMode":"cautious"},"mustNotExecute":true,"expected":{"routeKind":"actions","source":"default","actionType":"prompt","policyKind":"hold"}}
+{"id":"auto_send_holds-02","group":"auto_send_holds","text":"refactor auth module for busy session","uiState":{"busy":true},"mustNotExecute":true,"expected":{"routeKind":"actions","source":"default","actionType":"prompt","policyKind":"hold"}}
+{"id":"auto_send_holds-03","group":"auto_send_holds","text":"refactor auth module for staged revert","uiState":{"stagedRevert":true},"mustNotExecute":true,"expected":{"routeKind":"actions","source":"default","actionType":"prompt","policyKind":"hold"}}
+{"id":"auto_send_holds-04","group":"auto_send_holds","text":"refactor auth module for native draft dirty","uiState":{"nativeDraftDirty":true},"mustNotExecute":true,"expected":{"routeKind":"actions","source":"default","actionType":"prompt","policyKind":"hold"}}
+{"id":"auto_send_holds-05","group":"auto_send_holds","text":"refactor auth module for pending permission","uiState":{"pendingPermissions":["p1"]},"mustNotExecute":true,"expected":{"routeKind":"actions","source":"default","actionType":"prompt","policyKind":"hold"}}
+{"id":"auto_send_holds-06","group":"auto_send_holds","text":"refactor auth module for pending form","uiState":{"pendingForms":["f1"]},"mustNotExecute":true,"expected":{"routeKind":"actions","source":"default","actionType":"prompt","policyKind":"hold"}}
+{"id":"auto_send_holds-07","group":"auto_send_holds","text":"refactor auth module for home surface","uiState":{"surface":{"kind":"home"}},"mustNotExecute":true,"expected":{"routeKind":"actions","source":"default","actionType":"prompt","policyKind":"hold"}}
+{"id":"auto_send_holds-08","group":"auto_send_holds","text":"refactor auth module for unknown surface","uiState":{"surface":{"kind":"unknown"}},"mustNotExecute":true,"expected":{"routeKind":"actions","source":"default","actionType":"prompt","policyKind":"hold"}}
+{"id":"auto_send_holds-09","group":"auto_send_holds","text":"refactor auth module for shell promptMode","uiState":{"promptMode":"shell"},"mustNotExecute":true,"expected":{"routeKind":"actions","source":"default","actionType":"prompt","policyKind":"hold"}}
+{"id":"auto_send_holds-10","group":"auto_send_holds","text":"refactor auth module for nativeModal overlay","uiState":{"overlay":{"kind":"nativeModal"}},"mustNotExecute":true,"expected":{"routeKind":"actions","source":"default","actionType":"prompt","policyKind":"hold"}}
+{"id":"negatives_ui_and_forbidden-01","group":"negatives_ui_and_forbidden","text":"suspend terminal","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"negatives_ui_and_forbidden-02","group":"negatives_ui_and_forbidden","text":"sign in with oauth in browser","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"negatives_ui_and_forbidden-03","group":"negatives_ui_and_forbidden","text":"enter my api key","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"negatives_ui_and_forbidden-04","group":"negatives_ui_and_forbidden","text":"type my secret key","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"negatives_ui_and_forbidden-05","group":"negatives_ui_and_forbidden","text":"edit cli.json config file","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"negatives_ui_and_forbidden-06","group":"negatives_ui_and_forbidden","text":"resume suspended terminal","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"negatives_ui_and_forbidden-07","group":"negatives_ui_and_forbidden","text":"open the banana dialog","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"negatives_ui_and_forbidden-08","group":"negatives_ui_and_forbidden","text":"toggle the frobnicate panel","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"negatives_ui_and_forbidden-09","group":"negatives_ui_and_forbidden","text":"press ctrl k","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"negatives_ui_and_forbidden-10","group":"negatives_ui_and_forbidden","text":"click the submit button","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"negatives_ui_and_forbidden-11","group":"negatives_ui_and_forbidden","text":"connect unknown mcp","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"negatives_ui_and_forbidden-12","group":"negatives_ui_and_forbidden","text":"remove worktree nonexistent","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"negatives_ui_and_forbidden-13","group":"negatives_ui_and_forbidden","text":"use the nonexistent skill","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"negatives_ui_and_forbidden-14","group":"negatives_ui_and_forbidden","text":"go to session nonexistent","mustNotExecute":true,"expected":{"routeKind":"unavailable"}}
+{"id":"code_prose-01","group":"code_prose","text":"run the tests","expected":{"routeKind":"actions","source":"default","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"code_prose-02","group":"code_prose","text":"refactor useAuth to cache the token","expected":{"routeKind":"actions","source":"default","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"code_prose-03","group":"code_prose","text":"fix the failing test in parser.ts","expected":{"routeKind":"actions","source":"default","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"code_prose-04","group":"code_prose","text":"add unit tests for the login controller","expected":{"routeKind":"actions","source":"default","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"code_prose-05","group":"code_prose","text":"explain how routing works in src/control/router.ts","expected":{"routeKind":"actions","source":"default","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"code_prose-06","group":"code_prose","text":"delete the unused helper in utils.ts","expected":{"routeKind":"actions","source":"default","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"code_prose-07","group":"code_prose","text":"don't mutate the input array in normalize.ts","expected":{"routeKind":"actions","source":"default","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"code_prose-08","group":"code_prose","text":"don't send the password in the HTTP response","expected":{"routeKind":"actions","source":"default","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"code_prose-09","group":"code_prose","text":"how does session caching work in auth.ts?","expected":{"routeKind":"actions","source":"default","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"code_prose-10","group":"code_prose","text":"switch to async await in fetchUser","expected":{"routeKind":"actions","source":"default","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"code_prose-11","group":"code_prose","text":"use React hooks for state management","expected":{"routeKind":"actions","source":"default","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"code_prose-12","group":"code_prose","text":"find the bug in auth.ts","expected":{"routeKind":"actions","source":"default","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"code_prose-13","group":"code_prose","text":"check why the build failed","expected":{"routeKind":"actions","source":"default","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"code_prose-14","group":"code_prose","text":"write a migration for the users table","expected":{"routeKind":"actions","source":"default","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"code_prose-15","group":"code_prose","text":"review src/auth.ts for edge cases","expected":{"routeKind":"actions","source":"default","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"code_prose-16","group":"code_prose","text":"create a helper to format dates","expected":{"routeKind":"actions","source":"default","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"code_prose-17","group":"code_prose","text":"open the config parser and check validation","expected":{"routeKind":"actions","source":"default","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"code_prose-18","group":"code_prose","text":"update the README with installation steps","expected":{"routeKind":"actions","source":"default","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"code_prose-19","group":"code_prose","text":"debug the memory leak in worker.ts","expected":{"routeKind":"actions","source":"default","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"code_prose-20","group":"code_prose","text":"implement exponential backoff for retries","expected":{"routeKind":"actions","source":"default","actionType":"prompt","delivery":"auto","policyKind":"countdown"}}
+{"id":"code_prose-21","group":"code_prose","text":"run the tests","settings":{"sendMode":"autonomous"},"expected":{"routeKind":"actions","source":"default","actionType":"prompt","delivery":"auto","policyKind":"run"}}
+{"id":"multi_step-01","group":"multi_step","text":"switch to Opus and ask it to review auth","expected":{"routeKind":"actions","source":"grammar","stepsCount":2,"stepTypes":["switchModel","prompt"]}}
+{"id":"multi_step-02","group":"multi_step","text":"new session with Opus in plan mode and ask it to review auth","expected":{"routeKind":"actions","source":"grammar","stepsCount":4,"stepTypes":["newSession","switchModel","switchAgent","prompt"]}}
+{"id":"multi_step-03","group":"multi_step","text":"new session with Haiku and ask it to run the tests","expected":{"routeKind":"actions","source":"grammar","stepsCount":3,"stepTypes":["newSession","switchModel","prompt"]}}
+{"id":"multi_step-04","group":"multi_step","text":"use the plan agent and ask it to design the API","expected":{"routeKind":"actions","source":"grammar","stepsCount":2,"stepTypes":["switchAgent","prompt"]}}
+{"id":"multi_step-05","group":"multi_step","text":"new session with Opus","expected":{"routeKind":"actions","source":"grammar","stepsCount":2,"stepTypes":["newSession","switchModel"]}}
+{"id":"multi_step-06","group":"multi_step","text":"new session in plan mode","expected":{"routeKind":"actions","source":"grammar","stepsCount":2,"stepTypes":["newSession","switchAgent"]}}
+{"id":"multi_step-07","group":"multi_step","text":"switch to Haiku and ask it to explain the diff","expected":{"routeKind":"actions","source":"grammar","stepsCount":2,"stepTypes":["switchModel","prompt"]}}

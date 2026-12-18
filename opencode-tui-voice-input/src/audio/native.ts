@@ -49,7 +49,7 @@ export class NativeRecorder implements Recorder {
   private stopping = false
 
   /** @param device capture device name, or undefined for the system default. */
-  constructor(private readonly device?: string) {}
+  constructor(private readonly device?: string, private readonly strictDevice = false) {}
 
   async start(handlers: RecorderHandlers): Promise<void> {
     const audio = createAudio()
@@ -58,9 +58,14 @@ export class NativeRecorder implements Recorder {
       if (this.device) {
         const match = (audio.listCaptureDevices() ?? []).find((device) => device.name === this.device)
         if (match) audio.selectCaptureDevice(match.index)
+        else if (this.strictDevice) throw new Error("Selected microphone unavailable. Choose a microphone with /voice-mic.")
       }
       const capture = await audio.openCapture({ channels: 1, chunkFrames: 1600, capacityFrames: SAMPLE_RATE * 4 })
       this.capture = capture
+      if (this.stopping) {
+        this.release()
+        return
+      }
       capture.on("error", (error) => {
         if (!this.stopping) handlers.onError(error instanceof Error ? error : new Error(String(error)))
       })
@@ -71,7 +76,10 @@ export class NativeRecorder implements Recorder {
         try {
           for (;;) {
             const { value, done } = await reader.read()
-            if (done || !value) break
+            if (done || !value) {
+              if (this.strictDevice && !this.stopping) handlers.onError(new Error("Microphone disconnected."))
+              break
+            }
             const mono = capture.channels > 1 ? downmix(value, capture.channels) : value
             handlers.onAudio(rate === SAMPLE_RATE ? new Float32Array(mono) : resample(mono, rate, SAMPLE_RATE))
           }
