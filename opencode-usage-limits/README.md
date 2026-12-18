@@ -1,6 +1,6 @@
 # opencode-usage-limits
 
-Shows the **5-hour** and **weekly** usage limits of your connected providers in the [OpenCode](https://opencode.ai) session sidebar. Every provider starts collapsed. Click one to see its limits.
+Shows the **5-hour** and **weekly** usage limits of your connected providers and your **persistent monthly API cost** in the [OpenCode](https://opencode.ai) session sidebar. The **Usage limits** section and every provider inside it start collapsed — click **Usage limits** to expand the section, then click **Monthly API** or any provider.
 
 ![Usage limits demo in OpenCode](https://raw.githubusercontent.com/anup2k13/opencode-plugins/main/demos/usage-limits.gif)
 
@@ -10,7 +10,7 @@ Bars turn yellow at 75% and red at 90%, or when a limit is reached.
 
 Each meter shows what the tokens would cost at public API rates in USD. This is not a charge against your subscription. The plugin checks percentages every five minutes, even with the sidebar collapsed. Expand a provider to calculate its dollar values, or use `/limits-refresh` to update it.
 
-- **From a fresh window:** the plugin prices OpenCode's recorded usage directly, without extrapolation. Five-hour and weekly windows reset independently.
+- **From a fresh window:** the plugin prices OpenCode's recorded usage directly, without extrapolation. OpenAI and Antigravity meters reset independently. Claude restarts both limits together when a reset is used, so both API values count from that reset.
 - **Starting partway through:** the first check saves a separate baseline for each meter. Until both percentage and recorded cost increase, `logged` shows what OpenCode can already account for. If usage rises from 10% to 15% while OpenCode records $2, the estimate is `$2 × 15 / 5 = $6` used and `$40` at 100%. The estimate never falls below the recorded amount. `At 100%` assumes the same future cost per percentage point.
 - **At 100%:** from the first reading, the forecast uses recorded cost divided by the fraction used. It can be low if OpenCode missed earlier activity. Once a mid-window sample is available, the forecast uses the observed rate for the remaining percentage.
 - **Early resets:** Claude limit resets and Codex banked, granted or purchased resets can empty a window before it is due. Claude keeps the old reset time, while ChatGPT may move it. If a percentage falls by more than one point before the window ends, the plugin treats this as a reset and counts dollars only from that check. Smaller drops are treated as rounding.
@@ -19,13 +19,25 @@ Each meter shows what the tokens would cost at public API rates in USD. This is 
   - ChatGPT starts a new period at the first Codex request after a reset and moves the reset time. Until then the reset time is an estimate that moves forward at each check, and nothing is counted. Once the period starts, dollars are counted from that request, not from the check that noticed it. This also works if the reset was missed because OpenCode was closed, even if usage has since passed the old percentage.
   - If usage resumed before the plugin saw the reset, for example because OpenCode was closed, the remaining percentage is estimated as described above. The cost between the reset and that check is not counted directly.
   - A partial reset, such as a Claude reset that returns only one model family's weekly usage, is handled the same way.
-  - Each meter (5-hour, weekly, and each Antigravity model group) is checked separately, so resetting one does not affect the others.
-  - Providers don't report when a reset happened. When the reset time doesn't move (Claude, or ChatGPT before its new period starts), the reset point can be up to one check (about five minutes) late, or later if OpenCode was closed.
+  - Claude resets both limits at once. The 5-hour meter dates that reset, and the weekly API value counts from the same point, so the two values match until the 5-hour window rolls over. If the reset happened just before the plugin first saw the weekly meter, the 5-hour window is still used as the reset point.
+  - Each Antigravity model group is checked separately, so resetting one does not affect the others.
+  - Providers don't report when a reset happened. When the reset time doesn't move (Claude's weekly limit, or ChatGPT before its new period starts), the reset point can be up to one check (about five minutes) late, or later if OpenCode was closed. Claude's 5-hour reset time moves, which dates the shared reset exactly.
 - **Missing data:** `waiting` means the percentage or recorded cost is still zero. `partial` excludes unpriced usage; `n/a` means a price or the usage data was unavailable. The plugin does not extrapolate from incomplete pricing.
 
-Amounts use OpenCode's per-model session statistics across all projects on the connected server, filtered by provider. Window start is the reported reset minus the window's length, or the detected early reset if that is later. ChatGPT reports each window's length, so an allowance longer than a week is shown in the weekly row and priced over its full length. Other providers use five hours or seven days. Without a reset time the plugin uses a trailing window. Rates come from [models.dev](https://models.dev/api.json), with OpenCode's model prices as fallback. Input, output, reasoning and cached tokens are priced separately; absent cache rates use the input rate.
+Amounts use OpenCode's per-model session statistics across all projects on the connected server, filtered by provider. Window start is the reported reset minus the window's length, or the detected early reset if that is later. Claude's weekly value also follows a reset detected on the 5-hour meter, so the two match after a reset. ChatGPT reports each window's length, so an allowance longer than a week is shown in the weekly row and priced over its full length. Other providers use five hours or seven days. Without a reset time the plugin uses a trailing window. Rates come from [models.dev](https://models.dev/api.json), with OpenCode's model prices as fallback. Input, output, reasoning and cached tokens are priced separately; absent cache rates use the input rate.
 
 The provider percentage can include other apps. OpenCode statistics cannot separate accounts on the same provider or reconstruct per-request long-context tiers, so window totals use base rates. Changes in models, rounded percentages, and activity outside OpenCode can affect projections.
+
+## Monthly API cost & persistent history
+
+Inside **Usage limits**, **Monthly API** tracks your cumulative API cost (at public API rates in USD) across all OpenCode sessions and tokens for the current calendar month (1st through the last day of the month, local time).
+
+- **Live running total:** refreshes on startup, every five minutes, and shortly after each session finishes. Expanding **Monthly API** shows sessions, total tokens, and a per-provider breakdown; each expanded provider also shows its `Month` subtotal.
+- **Persistent SQLite history tables:** monthly totals, per-provider totals, and per-model totals are stored in `~/.local/share/opencode/usage-limits-history.sqlite` (`$XDG_DATA_HOME/opencode/usage-limits-history.sqlite` on macOS/Linux, `%LOCALAPPDATA%\opencode\usage-limits-history.sqlite` on Windows) across `monthly_usage`, `monthly_provider_usage`, and `monthly_model_usage` tables.
+- **Survives session deletion & month rollover:** deleting sessions in OpenCode never reduces a recorded month's accumulated cost or token count. When a new month starts, the previous month is closed and preserved in history. Up to 12 prior months still present in OpenCode's session history are backfilled automatically.
+- **Query from the TUI or chat:**
+  - Run **`/limits-history`** (or `/usage-history`), optionally with a month (`/limits-history 2026-11`) or provider name (`/limits-history antigravity`), to browse past months and open a detailed breakdown.
+  - Ask OpenCode directly in chat (for example, *"What was my monthly API consumption in November?"* or *"Show my monthly API cost history"*). The plugin registers the **`usage_monthly_history`** tool so OpenCode reads the SQLite history table directly.
 
 ## Supported providers
 
@@ -66,10 +78,12 @@ The sidebar appears inside a session when the terminal is wide enough. If you hi
 
 ## Use
 
-- **Click** a provider in the sidebar to expand or collapse it.
-- **`/limits`** (or <kbd>ctrl+p</kbd> → "Usage limits") opens a picker to expand or collapse a provider from the keyboard.
-- **`/limits-refresh`** re-checks the expanded providers now.
-- **Usage limits: collapse all** is in the command palette.
+- **Click** **Usage limits** in the sidebar to expand or collapse the entire section, then click **Monthly API** or any provider.
+- **`/limits`** (or <kbd>ctrl+p</kbd> → "Usage limits") opens a picker to expand or collapse the top-level section, Monthly API cost, or any provider from the keyboard.
+- **`/limits-history`** (alias `/usage-history`, optional `YYYY-MM` or provider filter) opens the persistent monthly API cost history table.
+- **`/limits-refresh`** re-checks the monthly API total and any expanded providers now.
+- **Usage limits: collapse all** collapses the entire section, Monthly API, and all providers.
+- **Ask OpenCode in chat** about current or past monthly API spend; OpenCode uses the `usage_monthly_history` tool to query the SQLite history database.
 
 Every connected provider is checked when OpenCode starts and then **every 5 minutes**, expanded or not, so expanding one shows current numbers right away. Countdowns tick every 30 seconds.
 
@@ -123,7 +137,9 @@ Turn this off with `"codexRenew": false`.
         // Keep that login renewed so it never expires (default true)
         "codexRenew": true,
         // Codex's folder, if not $CODEX_HOME or ~/.codex
-        "codexHome": "/custom/.codex"
+        "codexHome": "/custom/.codex",
+        // Custom SQLite file path for persistent monthly API usage history
+        "historyDbPath": "/custom/path/usage-limits-history.sqlite"
       }
     }
   ]

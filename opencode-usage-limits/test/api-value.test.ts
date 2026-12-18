@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { dollars, estimate } from "../src/pricing.ts"
-import { baseline, windowStart, windowValue } from "../src/windows.ts"
+import { baseline, claudeReset, windowStart, windowValue } from "../src/windows.ts"
 import type { UsageWindow } from "../src/types.ts"
 
 const hour = 3600_000
@@ -94,7 +94,7 @@ test("a normal rollover keeps using the reported window and forgets the old rese
   expect(windowStart(next, fresh.at, fresh)).toBe(weekly.resetsAt!)
 })
 
-test("5-hour resets: kept, moved, or cleared reset times, independent of the weekly meter", () => {
+test("5-hour baseline resets: kept, moved, or cleared reset times", () => {
   const base = baseline(undefined, { ...five, usedPercent: 70 }, start + hour)
   const at = start + 2 * hour
   // Same reset time (Claude keeps the old one).
@@ -102,7 +102,7 @@ test("5-hour resets: kept, moved, or cleared reset times, independent of the wee
   // The provider restarted the window at the first request after the reset (ChatGPT).
   const moved = { ...five, usedPercent: 3, resetsAt: start + 90 * 60_000 + 5 * hour }
   const restarted = baseline(base, moved, at)
-  expect(restarted).toEqual({ at, percent: 3, reset: moved.resetsAt, complete: true })
+  expect(restarted).toEqual({ at, percent: 3, reset: moved.resetsAt, complete: true, since: start + 90 * 60_000 })
   expect(windowStart(moved, at, restarted)).toBe(start + 90 * 60_000)
   // No session yet after the reset: the trailing 5 hours would include old spend.
   const idle = { ...five, usedPercent: 0, resetsAt: null }
@@ -122,6 +122,59 @@ test("5-hour resets: kept, moved, or cleared reset times, independent of the wee
   // A partial weekly reset (e.g. only one model family refunded) counts from detection.
   const partial = baseline(busier, { ...weekly, usedPercent: 30 }, at + hour)
   expect(partial).toEqual({ at: at + hour, percent: 30, reset: weekly.resetsAt, complete: false, since: at + hour })
+})
+
+test("a Claude reset prices the weekly API value from the same 5-hour start", () => {
+  const t0 = start
+  const t1 = start + 2 * hour
+  const fiveWindow = { ...five, usedPercent: 20, resetsAt: t1 + 5 * hour }
+  const weekWindow = { ...weekly, usedPercent: 1 }
+  const fiveBefore = baseline(undefined, { ...five, usedPercent: 80, resetsAt: t1 + 30 * 60_000 }, t0)
+  const weekBefore = baseline(undefined, { ...weekly, usedPercent: 60 }, t0)
+  const fiveBase = baseline(fiveBefore, fiveWindow, t1)
+  const weekBase = baseline(weekBefore, weekWindow, t1)
+  expect(fiveBase).toEqual({ at: t1, percent: 20, reset: fiveWindow.resetsAt, complete: true, since: t1 })
+  expect(weekBase).toEqual({ at: t1, percent: 1, reset: weekWindow.resetsAt, complete: false, since: t1 })
+
+  const aligned = claudeReset("claude-agent", fiveWindow, weekWindow, fiveBase, weekBase, t1)!
+  expect(aligned.five).toBe(fiveBase)
+  expect(aligned.week).toEqual({ ...weekBase, complete: true })
+  expect(windowStart(fiveWindow, t1, aligned.five)).toBe(t1)
+  expect(windowStart(weekWindow, t1, aligned.week)).toBe(t1)
+  expect(windowValue(aligned.five, 20, cost(2)).used).toBe(windowValue(aligned.week, 1, cost(2)).used)
+})
+
+test("a weekly meter first seen empty just after a Claude reset counts from the 5-hour start", () => {
+  const resetAt = start + 2 * hour
+  const at = resetAt + 2 * 60_000
+  const fiveWindow = { ...five, usedPercent: 2, resetsAt: resetAt + 5 * hour }
+  const weekWindow = { ...weekly, usedPercent: 0 }
+  const fiveBase = baseline(undefined, fiveWindow, at)
+  const weekBase = baseline(undefined, weekWindow, at)
+  expect(fiveBase.complete).toBe(false)
+  expect(weekBase).toEqual({ at, percent: 0, reset: weekWindow.resetsAt, complete: true })
+  expect(windowStart(weekWindow, at, weekBase)).toBe(start)
+
+  const aligned = claudeReset("claude-agent", fiveWindow, weekWindow, fiveBase, weekBase, at)!
+  expect(aligned.five).toEqual({ ...fiveBase, complete: true, since: resetAt })
+  expect(aligned.week).toEqual({ ...weekBase, complete: true, since: resetAt })
+  expect(windowStart(fiveWindow, at, aligned.five)).toBe(resetAt)
+  expect(windowStart(weekWindow, at, aligned.week)).toBe(resetAt)
+  expect(windowValue(aligned.five, 5, cost(0.4)).used).toBe(windowValue(aligned.week, 0.2, cost(0.4)).used)
+})
+
+test("normal Claude windows and other providers keep their own API windows", () => {
+  const at = start + hour
+  const fiveWindow = { ...five, usedPercent: 20 }
+  const weekWindow = { ...weekly, usedPercent: 40 }
+  const fiveBase = baseline(undefined, fiveWindow, at)
+  const weekBase = baseline(undefined, weekWindow, at)
+  expect(fiveBase.since).toBeUndefined()
+  expect(claudeReset("claude-agent", fiveWindow, weekWindow, fiveBase, weekBase, at)).toBeUndefined()
+  // A weekly meter first seen empty long before this 5-hour window stays put.
+  const old = { ...weekBase, percent: 0, at: start - hour, complete: true }
+  expect(claudeReset("claude-agent", fiveWindow, weekWindow, fiveBase, old, at)).toBeUndefined()
+  expect(claudeReset("openai", fiveWindow, weekWindow, { ...fiveBase, since: at }, weekBase, at)).toBeUndefined()
 })
 
 // ChatGPT reports each window's length and starts a new period at the first request after a reset.

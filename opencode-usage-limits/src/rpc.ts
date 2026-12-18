@@ -1,6 +1,6 @@
 /**
- * Contract between the server part (which holds the credentials and calls the
- * providers) and the TUI part (which only ever sees percentages and times).
+ * Contract between the server part (which holds credentials, calls providers,
+ * and persists the SQLite monthly history) and the TUI part.
  */
 
 const nullableNumber = { anyOf: [{ type: "number" }, { type: "null" }] }
@@ -16,6 +16,101 @@ const usageWindow = {
     limited: { type: "boolean" },
   },
   required: ["key", "usedPercent", "resetsAt", "limited"],
+  additionalProperties: false,
+}
+
+const tokenTotals = {
+  type: "object",
+  properties: {
+    input: { type: "number" },
+    output: { type: "number" },
+    reasoning: { type: "number" },
+    cacheRead: { type: "number" },
+    cacheWrite: { type: "number" },
+    total: { type: "number" },
+  },
+  required: ["input", "output", "reasoning", "cacheRead", "cacheWrite", "total"],
+  additionalProperties: false,
+}
+
+const monthlyProvider = {
+  type: "object",
+  properties: {
+    providerID: { type: "string" },
+    providerName: { type: "string" },
+    usd: { type: "number" },
+    priced: { type: "number" },
+    missing: { type: "number" },
+    steps: { type: "number" },
+    tokens: tokenTotals,
+  },
+  required: ["providerID", "providerName", "usd", "priced", "missing", "steps", "tokens"],
+  additionalProperties: false,
+}
+
+const monthlyModel = {
+  type: "object",
+  properties: {
+    providerID: { type: "string" },
+    modelID: { type: "string" },
+    usd: { type: "number" },
+    priced: { type: "number" },
+    missing: { type: "number" },
+    steps: { type: "number" },
+    tokens: tokenTotals,
+  },
+  required: ["providerID", "modelID", "usd", "priced", "missing", "steps", "tokens"],
+  additionalProperties: false,
+}
+
+const monthlySnapshotFields = {
+  month: { type: "string" },
+  periodStart: { type: "number" },
+  periodEnd: { type: "number" },
+  usd: { type: "number" },
+  priced: { type: "number" },
+  missing: { type: "number" },
+  sessions: { type: "number" },
+  subagents: { type: "number" },
+  prompts: { type: "number" },
+  steps: { type: "number" },
+  tokens: tokenTotals,
+  providers: { type: "array", items: monthlyProvider },
+  models: { type: "array", items: monthlyModel },
+  updatedAt: { type: "number" },
+}
+
+const monthlySnapshotRequired = [
+  "month",
+  "periodStart",
+  "periodEnd",
+  "usd",
+  "priced",
+  "missing",
+  "sessions",
+  "subagents",
+  "prompts",
+  "steps",
+  "tokens",
+  "providers",
+  "models",
+  "updatedAt",
+]
+
+const monthlySnapshot = {
+  type: "object",
+  properties: monthlySnapshotFields,
+  required: monthlySnapshotRequired,
+  additionalProperties: false,
+}
+
+const monthlyRecord = {
+  type: "object",
+  properties: {
+    ...monthlySnapshotFields,
+    closed: { type: "boolean" },
+  },
+  required: [...monthlySnapshotRequired, "closed"],
   additionalProperties: false,
 }
 
@@ -44,6 +139,41 @@ export const UsageLimits = {
           checkedAt: { type: "number" },
         },
         required: ["status", "message", "plan", "via", "windows", "checkedAt"],
+        additionalProperties: false,
+      },
+    },
+    recordMonthly: {
+      input: {
+        type: "object",
+        properties: {
+          snapshot: monthlySnapshot,
+          closed: { type: "boolean" },
+        },
+        required: ["snapshot"],
+        additionalProperties: false,
+      },
+      output: monthlyRecord,
+    },
+    monthlyHistory: {
+      input: {
+        type: "object",
+        properties: {
+          month: { type: "string" },
+          fromMonth: { type: "string" },
+          toMonth: { type: "string" },
+          provider: { type: "string" },
+          limit: { type: "number" },
+        },
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          months: { type: "array", items: monthlyRecord },
+          closedMonths: { type: "array", items: { type: "string" } },
+          dbPath: { type: "string" },
+        },
+        required: ["months", "closedMonths", "dbPath"],
         additionalProperties: false,
       },
     },

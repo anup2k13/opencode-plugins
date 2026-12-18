@@ -1,4 +1,6 @@
 import { Plugin } from "@opencode/plugin"
+import { openHistoryStore, type HistoryQuery, type HistoryStore } from "./history.ts"
+import { formatMonthlyHistoryTable, parseMonthKey, type MonthlySnapshot } from "./monthly.ts"
 import { readAntigravityUsage } from "./providers/antigravity.ts"
 import { fetchChatGptUsage, isTokenSharing, TOKEN_SHARING_MESSAGE, type ChatGptCredential } from "./providers/chatgpt.ts"
 import { fetchClaudeUsage, readClaudeCodeToken, type ClaudeToken } from "./providers/claude.ts"
@@ -142,6 +144,54 @@ function errorMessage(error: unknown): string {
   return String(error)
 }
 
+export interface HistoryToolInput {
+  readonly month?: string
+  readonly fromMonth?: string
+  readonly toMonth?: string
+  readonly provider?: string
+  readonly includeModels?: boolean
+  readonly limit?: number
+}
+
+export function runMonthlyHistoryTool(store: HistoryStore, raw: unknown): { content: string; metadata: Record<string, unknown> } {
+  const input = (raw && typeof raw === "object" ? raw : {}) as HistoryToolInput
+  const month = typeof input.month === "string" && input.month.trim() ? input.month.trim() : undefined
+  if (month && !parseMonthKey(month)) {
+    return {
+      content: `Invalid month "${month}". Please provide a calendar month in YYYY-MM format (for example, "2026-12").`,
+      metadata: { error: "invalid_month", month, dbPath: store.path },
+    }
+  }
+  const fromMonth = typeof input.fromMonth === "string" && input.fromMonth.trim() ? input.fromMonth.trim() : undefined
+  if (fromMonth && !parseMonthKey(fromMonth)) {
+    return {
+      content: `Invalid fromMonth "${fromMonth}". Please provide a calendar month in YYYY-MM format.`,
+      metadata: { error: "invalid_from_month", fromMonth, dbPath: store.path },
+    }
+  }
+  const toMonth = typeof input.toMonth === "string" && input.toMonth.trim() ? input.toMonth.trim() : undefined
+  if (toMonth && !parseMonthKey(toMonth)) {
+    return {
+      content: `Invalid toMonth "${toMonth}". Please provide a calendar month in YYYY-MM format.`,
+      metadata: { error: "invalid_to_month", toMonth, dbPath: store.path },
+    }
+  }
+  const provider = typeof input.provider === "string" && input.provider.trim() ? input.provider.trim() : undefined
+  const includeModels = input.includeModels === true || !!month
+  const limit = typeof input.limit === "number" && Number.isFinite(input.limit) ? input.limit : 24
+
+  const records = store.query({ month, fromMonth, toMonth, provider, limit })
+  const content = formatMonthlyHistoryTable(records, { provider, includeModels, dbPath: store.path })
+  return {
+    content,
+    metadata: {
+      dbPath: store.path,
+      count: records.length,
+      months: records,
+    },
+  }
+}
+
 export default Plugin.define({
   id: "opencode-usage-limits",
   async setup(ctx) {
@@ -152,6 +202,7 @@ export default Plugin.define({
       codexApp: ctx.options.codexApp !== false,
       codexRenew: ctx.options.codexRenew !== false,
     }
+    const history = openHistoryStore(text(ctx.options.historyDbPath))
 
     const load = createLoader({
       identity: async (integrationID) => {
@@ -179,11 +230,70 @@ export default Plugin.define({
       },
     })
 
-    await ctx.rpc.register(UsageLimits, {
+    const rpcRegistration = await ctx.rpc.register(UsageLimits, {
       usage: async (input) => {
         const { integrationID, refresh } = input as { integrationID: string; refresh?: boolean }
         return load(integrationID, refresh === true)
       },
+      recordMonthly: async (input) => {
+        const { snapshot, closed } = input as { snapshot: MonthlySnapshot; closed?: boolean }
+        return history.upsert(snapshot, { closed: closed === true })
+      },
+      monthlyHistory: async (input) => {
+        const query = (input ?? {}) as HistoryQuery
+        return {
+          months: history.query(query),
+          closedMonths: history.closedMonths(),
+          dbPath: history.path,
+        }
+      },
     })
+
+    const toolRegistration = await ctx.tool.transform((editor) => {
+      editor.add({
+        name: "usage_monthly_history",
+        description:
+          "Look up persistent monthly API cost and token consumption recorded by opencode-usage-limits. Use this whenever the user asks about their monthly API spend, token usage, provider/model spend breakdown, or historical monthly consumption.",
+        input: {
+          type: "object",
+          properties: {
+            month: {
+              type: "string",
+              description: "Specific calendar month in YYYY-MM format (e.g. '2026-12'). Omit to list all recorded months.",
+            },
+            fromMonth: {
+              type: "string",
+              description: "Start month inclusive in YYYY-MM format.",
+            },
+            toMonth: {
+              type: "string",
+              description: "End month inclusive in YYYY-MM format.",
+            },
+            provider: {
+              type: "string",
+              description: "Optional provider ID or name filter (e.g. 'antigravity', 'claude', 'openai').",
+            },
+            includeModels: {
+              type: "boolean",
+              description: "Include per-model breakdown for each month (default true when a single month is requested).",
+            },
+            limit: {
+              type: "number",
+              description: "Maximum number of months to return, newest first (default 24).",
+            },
+          },
+          additionalProperties: false,
+        },
+        options: {
+          codemode: { idempotent: true },
+        },
+        execute: async (input) => runMonthlyHistoryTool(history, input),
+      })
+    })
+
+    return async () => {
+      await Promise.allSettled([rpcRegistration.dispose(), toolRegistration.dispose()])
+      history.close()
+    }
   },
 })

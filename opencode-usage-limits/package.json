@@ -1,7 +1,7 @@
 {
   "name": "@anup2k13/opencode-usage-limits",
-  "version": "0.1.0",
-  "description": "See the 5-hour and weekly usage limits of your connected providers (Claude, ChatGPT, OpenCode Go) in the OpenCode sidebar. Each provider starts collapsed; expand one to see its limits.",
+  "version": "0.2.0",
+  "description": "Collapsible sidebar view of 5-hour/weekly usage limits for connected providers (Antigravity, Claude, ChatGPT, OpenCode Go) plus persistent monthly API cost tracking and SQLite history.",
   "type": "module",
   "license": "MIT",
   "author": "anup2k13",
