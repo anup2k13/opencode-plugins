@@ -56,7 +56,7 @@
     "@opentui/core": "0.9.17",
     "@opentui/solid": "0.9.17",
     "@types/bun": "latest",
-    "solid-js": "1.9.9",
+    "solid-js": "2.0.5",
     "typescript": "7.0.2"
   }
 }
