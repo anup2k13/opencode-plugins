@@ -1,7 +1,7 @@
 import { Plugin } from "@opencode/plugin"
 import { openHistoryStore, type HistoryQuery, type HistoryStore } from "./history.ts"
 import { formatMonthlyHistoryTable, parseMonthKey, type MonthlySnapshot } from "./monthly.ts"
-import { readAntigravityUsage } from "./providers/antigravity.ts"
+import { createAntigravityTranscriptReader, readAntigravityUsage } from "./providers/antigravity.ts"
 import { fetchChatGptUsage, isTokenSharing, TOKEN_SHARING_MESSAGE, type ChatGptCredential } from "./providers/chatgpt.ts"
 import { fetchClaudeUsage, readClaudeCodeToken, type ClaudeToken } from "./providers/claude.ts"
 import { CodexLoginRevoked, readCodexLogin, refreshReason, renewCodexLogin, type CodexLogin, type RefreshReason } from "./providers/codex-app.ts"
@@ -203,6 +203,9 @@ export default Plugin.define({
       codexRenew: ctx.options.codexRenew !== false,
     }
     const history = openHistoryStore(text(ctx.options.historyDbPath))
+    const antigravityTranscripts = createAntigravityTranscriptReader({
+      dataDir: text(ctx.options.antigravityDataDir),
+    })
 
     const load = createLoader({
       identity: async (integrationID) => {
@@ -235,15 +238,27 @@ export default Plugin.define({
         const { integrationID, refresh } = input as { integrationID: string; refresh?: boolean }
         return load(integrationID, refresh === true)
       },
+      antigravityStats: async (input) => {
+        const { from, to } = input as { from: number; to: number }
+        return antigravityTranscripts.stats(from, to)
+      },
       recordMonthly: async (input) => {
-        const { snapshot, closed } = input as { snapshot: MonthlySnapshot; closed?: boolean }
-        return history.upsert(snapshot, { closed: closed === true })
+        const { snapshot, closed, antigravityFromTranscripts } = input as {
+          snapshot: MonthlySnapshot
+          closed?: boolean
+          antigravityFromTranscripts?: boolean
+        }
+        return history.upsert(snapshot, {
+          closed: closed === true,
+          antigravityFromTranscripts: antigravityFromTranscripts === true,
+        })
       },
       monthlyHistory: async (input) => {
         const query = (input ?? {}) as HistoryQuery
         return {
           months: history.query(query),
           closedMonths: history.closedMonths(),
+          unmigratedClosedMonths: history.unmigratedClosedMonths(),
           dbPath: history.path,
         }
       },

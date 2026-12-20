@@ -19,6 +19,59 @@ const usageWindow = {
   additionalProperties: false,
 }
 
+const usageTokens = {
+  type: "object",
+  properties: {
+    input: { type: "number" },
+    output: { type: "number" },
+    reasoning: { type: "number" },
+    cache: {
+      type: "object",
+      properties: {
+        read: { type: "number" },
+        write: { type: "number" },
+      },
+      required: ["read", "write"],
+      additionalProperties: false,
+    },
+  },
+  required: ["input", "output", "reasoning", "cache"],
+  additionalProperties: false,
+}
+
+const statsModelRow = {
+  type: "object",
+  properties: {
+    model: {
+      type: "object",
+      properties: {
+        providerID: { type: "string" },
+        id: { type: "string" },
+      },
+      required: ["providerID", "id"],
+      additionalProperties: false,
+    },
+    steps: { type: "number" },
+    tokens: usageTokens,
+  },
+  required: ["model", "steps", "tokens"],
+  additionalProperties: false,
+}
+
+const statsLike = {
+  type: "object",
+  properties: {
+    sessions: { type: "number" },
+    subagents: { type: "number" },
+    prompts: { type: "number" },
+    steps: { type: "number" },
+    tokens: usageTokens,
+    models: { type: "array", items: statsModelRow },
+  },
+  required: ["sessions", "subagents", "prompts", "steps", "tokens", "models"],
+  additionalProperties: false,
+}
+
 const tokenTotals = {
   type: "object",
   properties: {
@@ -142,12 +195,31 @@ export const UsageLimits = {
         additionalProperties: false,
       },
     },
+    antigravityStats: {
+      input: {
+        type: "object",
+        properties: {
+          from: { type: "number" },
+          to: { type: "number" },
+        },
+        required: ["from", "to"],
+        additionalProperties: false,
+      },
+      output: {
+        ...statsLike,
+        properties: {
+          ...statsLike.properties,
+          available: { type: "boolean" },
+        },
+      },
+    },
     recordMonthly: {
       input: {
         type: "object",
         properties: {
           snapshot: monthlySnapshot,
           closed: { type: "boolean" },
+          antigravityFromTranscripts: { type: "boolean" },
         },
         required: ["snapshot"],
         additionalProperties: false,
@@ -171,6 +243,7 @@ export const UsageLimits = {
         properties: {
           months: { type: "array", items: monthlyRecord },
           closedMonths: { type: "array", items: { type: "string" } },
+          unmigratedClosedMonths: { type: "array", items: { type: "string" } },
           dbPath: { type: "string" },
         },
         required: ["months", "closedMonths", "dbPath"],

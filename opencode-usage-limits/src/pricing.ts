@@ -3,23 +3,36 @@ export interface Usage {
   tokens: { input: number; output: number; reasoning: number; cache: { read: number; write: number } }
 }
 
+function nonNeg(value: number | undefined): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0
+}
+
 export function tokenCount(t: Usage["tokens"]) {
-  return t.input + t.output + t.reasoning + t.cache.read + t.cache.write
+  return nonNeg(t.input) + nonNeg(t.output) + nonNeg(t.reasoning) + nonNeg(t.cache?.read) + nonNeg(t.cache?.write)
+}
+
+const EFFORT_SUFFIX = /(?:-(?:minimal|low|medium|high|xhigh|max|thinking))+$/
+
+export function antigravityBaseModel(id: string): string {
+  return id.trim().toLowerCase().replace(EFFORT_SUFFIX, "")
 }
 
 // The CLI appends effort to its model IDs. Keep the actual model version;
 // never substitute another Gemini/Claude model when a price is missing.
 function antigravityModel(id: string) {
-  const name = id.toLowerCase().replace(/-(?:low|medium|high|xhigh|max|thinking)$/, "")
+  const name = antigravityBaseModel(id)
   if (name.startsWith("gemini-")) return { provider: "google", id: name, family: "gemini" }
   if (name.startsWith("claude-")) return { provider: "anthropic", id: name, family: "claude" }
+  if (name.startsWith("gpt-")) return { provider: "openai", id: name, family: "gpt" }
 }
 
 export function inQuotaGroup(model: Usage["model"], provider: string, group?: string) {
   if (model.providerID !== provider) return false
   if (provider !== "antigravity") return true
   const family = antigravityModel(model.id)?.family
-  return !!family && group?.toLowerCase().split(/\s+/)[0] === family
+  if (!family || !group) return false
+  const words = group.toLowerCase().split(/\s+/)
+  return words.includes(family)
 }
 
 type Model = Usage["model"] & {
@@ -67,7 +80,8 @@ function rates(data: Catalog, ref: Usage["model"], models: readonly Model[]): Ra
   let id = model?.modelID ?? ref.id
   if (provider === "antigravity") {
     const api = antigravityModel(id)
-    const price = api && data[api.provider]?.models?.[api.id]?.cost
+    const providerModels = api && data[api.provider]?.models
+    const price = providerModels?.[id.toLowerCase()]?.cost ?? (api && providerModels?.[api.id]?.cost)
     if (price) return price
   }
   // Claude Agent exposes short, moving aliases such as "opus" (display name "Opus 5.5").
@@ -91,7 +105,13 @@ export interface Estimate {
 export function estimate(rows: Iterable<Usage>, data: Catalog, models: readonly Model[], aggregate = false): Estimate {
   const total = { usd: 0, priced: 0, missing: 0 }
   for (const { model, tokens: t } of rows) {
-    if (model.providerID === "antigravity" && !tokenCount(t)) {
+    const input = nonNeg(t.input)
+    const output = nonNeg(t.output)
+    const reasoning = nonNeg(t.reasoning)
+    const cacheRead = nonNeg(t.cache?.read)
+    const cacheWrite = nonNeg(t.cache?.write)
+    const count = input + output + reasoning + cacheRead + cacheWrite
+    if (model.providerID === "antigravity" && !count) {
       total.missing++
       continue
     }
@@ -99,7 +119,7 @@ export function estimate(rows: Iterable<Usage>, data: Catalog, models: readonly 
     let rate = base
     // A week's combined input is not one long-context request.
     if (base && !aggregate) {
-      const size = t.input + t.cache.read + t.cache.write
+      const size = input + cacheRead + cacheWrite
       if (!base.tiers?.length && size > 200_000) rate = base.context_over_200k ?? base
       for (const tier of base.tiers ?? []) {
         if (tier.tier && size > tier.tier.size && tier.tier.size > (rate?.tier?.size ?? 0)) rate = tier
@@ -109,8 +129,8 @@ export function estimate(rows: Iterable<Usage>, data: Catalog, models: readonly 
       total.missing++
       continue
     }
-    total.usd += (t.input * rate.input + (t.output + t.reasoning) * rate.output +
-      t.cache.read * (rate.cache_read ?? rate.input) + t.cache.write * (rate.cache_write ?? rate.input)) / 1_000_000
+    total.usd += (input * rate.input + (output + reasoning) * rate.output +
+      cacheRead * (rate.cache_read ?? rate.input) + cacheWrite * (rate.cache_write ?? rate.input)) / 1_000_000
     total.priced++
   }
   return total
