@@ -56,10 +56,14 @@ for await (const line of createInterface({ input: process.stdin })) {
     const input = params.prompt[0].text
     if (promptId !== undefined && input !== "/compact") {
       // A second prompt during a turn is guidance: the first prompt ends and this one finishes the turn.
-      send({ id: promptId, result: { stopReason: "end_turn" } })
+      send({ id: promptId, result: { stopReason: "end_turn", usage: {
+        inputTokens: 1000, cachedReadTokens: 5000, outputTokens: 200, thoughtTokens: 100, totalTokens: 6200,
+      } } })
       text(`steered:${input}`)
       promptId = undefined
-      reply({ stopReason: "end_turn" })
+      reply({ stopReason: "end_turn", usage: {
+        inputTokens: 500, cachedReadTokens: 6000, outputTokens: 150, thoughtTokens: 50, totalTokens: 6650,
+      } })
       continue
     }
     promptId = id

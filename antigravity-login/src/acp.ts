@@ -129,6 +129,22 @@ function render(turn: Turn) {
   }
 }
 
+/** Combines token usage across a steered turn so earlier prompt steps are never discarded. */
+export function sumUsage(a: PromptResponse["usage"], b: PromptResponse["usage"]): PromptResponse["usage"] {
+  if (!a) return b
+  if (!b) return a
+  const add = (x?: number | null, y?: number | null) =>
+    x == null && y == null ? undefined : (x ?? 0) + (y ?? 0)
+  return {
+    inputTokens: a.inputTokens + b.inputTokens,
+    outputTokens: a.outputTokens + b.outputTokens,
+    totalTokens: a.totalTokens + b.totalTokens,
+    cachedReadTokens: add(a.cachedReadTokens, b.cachedReadTokens),
+    cachedWriteTokens: add(a.cachedWriteTokens, b.cachedWriteTokens),
+    thoughtTokens: add(a.thoughtTokens, b.thoughtTokens),
+  }
+}
+
 function compatible(init: InitializeResponse) {
   if (init.protocolVersion !== 1) {
     throw new Error("This version of Antigravity isn't supported yet. Update the antigravity-login plugin.")
@@ -318,7 +334,7 @@ function start(first: Turn) {
       const modelId = turn.model === "default" ? originalModel : turn.model
       if (modelId) await agent.request("session/set_model", { sessionId, modelId })
       const effort = turn.effort ?? (previousEffort
-        ? /-(low|medium|high|xhigh|max)$/.exec(turn.model)?.[1] ?? originalEffort : undefined)
+        ? /-(minimal|low|medium|high|xhigh|max)$/.exec(turn.model)?.[1] ?? originalEffort : undefined)
       if (effort) await agent.request("session/set_config_option", { sessionId, configId: "thought_level", value: effort })
       previousEffort = turn.effort
       if (turn.compact && !commands) await Promise.race([commandList.promise, Bun.sleep(2000)])
@@ -353,7 +369,9 @@ function start(first: Turn) {
             const next = steering
             steering = undefined
             const followup = await next
-            if (result.stopReason === "cancelled" || followup.stopReason !== "cancelled") result = followup
+            const usage = sumUsage(result.usage, followup.usage)
+            if (result.stopReason === "cancelled" || followup.stopReason !== "cancelled") result = { ...followup, usage }
+            else result = { ...result, usage }
           }
           return result
         })().finally(() => { entry.done = true }) }
