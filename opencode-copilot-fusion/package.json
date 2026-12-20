@@ -39,8 +39,8 @@
     "e2e": "test/e2e/run.sh"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "3.0.146",
-    "@ai-sdk/openai": "3.0.147",
+    "@ai-sdk/anthropic": "3.0.148",
+    "@ai-sdk/openai": "3.0.149",
     "@ai-sdk/openai-compatible": "2.0.96",
     "@ai-sdk/provider": "3.0.19"
   },
@@ -48,7 +48,7 @@
     "@opencode/plugin": ">=2.4.0"
   },
   "devDependencies": {
-    "@opencode/plugin": "2.4.6",
+    "@opencode/plugin": "2.5.1",
     "@types/bun": "1.4.5",
     "effect": "4.2.1",
     "typescript": "7.0.2"
