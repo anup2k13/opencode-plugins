@@ -515,4 +515,384 @@ describe("SQLite persistent monthly history store", () => {
       store.close()
     }
   })
+
+  test("migrates v0.2.0 DB and switches Antigravity to transcript model IDs without double-counting", () => {
+    const dir = mkdtempSync(join(tmpdir(), "usage-history-migrate-"))
+    const dbPath = join(dir, "history.sqlite")
+    const agyCatalog: Catalog = {
+      anthropic: {
+        models: {
+          "claude-opus-5-5": {
+            cost: { input: 4, output: 20, cache_read: 0.2 },
+          },
+        },
+      },
+      google: {
+        models: {
+          "gemini-4-carbon": {
+            cost: { input: 4, output: 20, cache_read: 0.2 },
+          },
+        },
+      },
+    }
+
+    try {
+      // Simulate a pre-existing v0.2.0 DB (no `antigravity_source` column) that already
+      // recorded `claude-opus-5-5-high` from OpenCode (1M input = $4).
+      const legacy = new Database(dbPath, { create: true })
+      legacy.run(`
+        CREATE TABLE monthly_usage (
+          month TEXT PRIMARY KEY, period_start INTEGER NOT NULL, period_end INTEGER NOT NULL,
+          api_cost_usd REAL NOT NULL, priced_models INTEGER NOT NULL, missing_models INTEGER NOT NULL,
+          sessions INTEGER NOT NULL, subagents INTEGER NOT NULL, prompts INTEGER NOT NULL, steps INTEGER NOT NULL,
+          input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, reasoning_tokens INTEGER NOT NULL,
+          cache_read_tokens INTEGER NOT NULL, cache_write_tokens INTEGER NOT NULL, total_tokens INTEGER NOT NULL,
+          observed_sessions INTEGER NOT NULL DEFAULT 0, carried_sessions INTEGER NOT NULL DEFAULT 0,
+          observed_subagents INTEGER NOT NULL DEFAULT 0, carried_subagents INTEGER NOT NULL DEFAULT 0,
+          observed_prompts INTEGER NOT NULL DEFAULT 0, carried_prompts INTEGER NOT NULL DEFAULT 0,
+          observed_steps INTEGER NOT NULL DEFAULT 0, carried_steps INTEGER NOT NULL DEFAULT 0,
+          observed_usd REAL NOT NULL DEFAULT 0, carried_usd REAL NOT NULL DEFAULT 0,
+          observed_input INTEGER NOT NULL DEFAULT 0, carried_input INTEGER NOT NULL DEFAULT 0,
+          observed_output INTEGER NOT NULL DEFAULT 0, carried_output INTEGER NOT NULL DEFAULT 0,
+          observed_reasoning INTEGER NOT NULL DEFAULT 0, carried_reasoning INTEGER NOT NULL DEFAULT 0,
+          observed_cache_read INTEGER NOT NULL DEFAULT 0, carried_cache_read INTEGER NOT NULL DEFAULT 0,
+          observed_cache_write INTEGER NOT NULL DEFAULT 0, carried_cache_write INTEGER NOT NULL DEFAULT 0,
+          observed_total INTEGER NOT NULL DEFAULT 0, carried_total INTEGER NOT NULL DEFAULT 0,
+          closed INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE monthly_provider_usage (
+          month TEXT NOT NULL, provider_id TEXT NOT NULL, provider_name TEXT NOT NULL,
+          api_cost_usd REAL NOT NULL, priced_models INTEGER NOT NULL, missing_models INTEGER NOT NULL, steps INTEGER NOT NULL,
+          input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, reasoning_tokens INTEGER NOT NULL,
+          cache_read_tokens INTEGER NOT NULL, cache_write_tokens INTEGER NOT NULL, total_tokens INTEGER NOT NULL,
+          PRIMARY KEY (month, provider_id)
+        );
+        CREATE TABLE monthly_model_usage (
+          month TEXT NOT NULL, provider_id TEXT NOT NULL, model_id TEXT NOT NULL,
+          api_cost_usd REAL NOT NULL, priced_models INTEGER NOT NULL, missing_models INTEGER NOT NULL, steps INTEGER NOT NULL,
+          input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, reasoning_tokens INTEGER NOT NULL,
+          cache_read_tokens INTEGER NOT NULL, cache_write_tokens INTEGER NOT NULL, total_tokens INTEGER NOT NULL,
+          observed_usd REAL NOT NULL DEFAULT 0, observed_priced INTEGER NOT NULL DEFAULT 0, observed_missing INTEGER NOT NULL DEFAULT 0,
+          observed_steps INTEGER NOT NULL DEFAULT 0, observed_input INTEGER NOT NULL DEFAULT 0, observed_output INTEGER NOT NULL DEFAULT 0,
+          observed_reasoning INTEGER NOT NULL DEFAULT 0, observed_cache_read INTEGER NOT NULL DEFAULT 0, observed_cache_write INTEGER NOT NULL DEFAULT 0,
+          observed_total INTEGER NOT NULL DEFAULT 0, carried_usd REAL NOT NULL DEFAULT 0, carried_steps INTEGER NOT NULL DEFAULT 0,
+          carried_input INTEGER NOT NULL DEFAULT 0, carried_output INTEGER NOT NULL DEFAULT 0, carried_reasoning INTEGER NOT NULL DEFAULT 0,
+          carried_cache_read INTEGER NOT NULL DEFAULT 0, carried_cache_write INTEGER NOT NULL DEFAULT 0, carried_total INTEGER NOT NULL DEFAULT 0,
+          PRIMARY KEY (month, provider_id, model_id)
+        );
+      `)
+      const dec = monthRange("2026-12")
+      legacy.run(
+        `INSERT INTO monthly_usage (
+          month, period_start, period_end, api_cost_usd, priced_models, missing_models,
+          sessions, subagents, prompts, steps, input_tokens, output_tokens, reasoning_tokens,
+          cache_read_tokens, cache_write_tokens, total_tokens,
+          observed_sessions, observed_steps, observed_usd, observed_input, observed_total,
+          carried_usd, carried_input, carried_total, closed, updated_at
+        ) VALUES ('2026-12', ?, ?, 6, 1, 0, 2, 0, 2, 3, 1500000, 0, 0, 0, 0, 1500000, 1, 2, 4, 1000000, 1000000, 2, 500000, 500000, 0, 1000)`,
+        [dec.start, dec.end],
+      )
+      legacy.run(
+        `INSERT INTO monthly_provider_usage VALUES ('2026-12', 'antigravity', 'Antigravity', 6, 1, 0, 3, 1500000, 0, 0, 0, 0, 1500000)`,
+      )
+      // 1M live observed + 500k previously carried from a deleted session = $6 total.
+      legacy.run(
+        `INSERT INTO monthly_model_usage (
+          month, provider_id, model_id, api_cost_usd, priced_models, missing_models, steps,
+          input_tokens, output_tokens, reasoning_tokens, cache_read_tokens, cache_write_tokens, total_tokens,
+          observed_usd, observed_priced, observed_missing, observed_steps, observed_input, observed_total,
+          carried_usd, carried_steps, carried_input, carried_total
+        ) VALUES ('2026-12', 'antigravity', 'claude-opus-5-5-high', 6, 1, 0, 3, 1500000, 0, 0, 0, 0, 1500000, 4, 1, 0, 2, 1000000, 1000000, 2, 1, 500000, 500000)`,
+      )
+      legacy.close()
+
+      // Open with new store: schema migrates automatically.
+      const store = openHistoryStore(dbPath)
+      try {
+        // First transcript-backed sync: parent (1M) + subagents (2M) logged under `claude-opus-5-5-medium` (3M = $12),
+        // plus a new `gemini-4-carbon-high` subagent (1M = $4).
+        const snap1 = buildMonthlySnapshot({
+          month: "2026-12",
+          stats: {
+            sessions: 2,
+            subagents: 5,
+            prompts: 4,
+            steps: 50,
+            tokens: { input: 4_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+            models: [
+              {
+                model: { providerID: "antigravity", id: "claude-opus-5-5-medium" },
+                steps: 40,
+                tokens: { input: 3_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+              },
+              {
+                model: { providerID: "antigravity", id: "gemini-4-carbon-high" },
+                steps: 10,
+                tokens: { input: 1_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+              },
+            ],
+          },
+          catalog: agyCatalog,
+          models: [],
+          updatedAt: 2000,
+        })
+
+        const migrated = store.upsert(snap1, { antigravityFromTranscripts: true })
+        // Expected: $2 preserved carried (claude-opus-5-5-high) + $12 live (claude-opus-5-5-medium) + $4 live (gemini-4-carbon-high) = $18!
+        // Crucially NOT $22 (the old $4 observed on claude-opus-5-5-high was NOT double-counted).
+        expect(migrated.usd).toBeCloseTo(18, 4)
+        expect(migrated.tokens.total).toBe(4_500_000)
+        expect(migrated.subagents).toBe(5)
+        expect(formatMonthDetail(migrated)).toContain("Subagents: 5")
+
+        // After migration, normal deletion protection applies: if a transcript is later deleted,
+        // its spend IS carried forward rather than lost.
+        const snap2 = buildMonthlySnapshot({
+          month: "2026-12",
+          stats: {
+            sessions: 1,
+            subagents: 1,
+            prompts: 2,
+            steps: 10,
+            tokens: { input: 1_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+            models: [
+              {
+                model: { providerID: "antigravity", id: "gemini-4-carbon-high" },
+                steps: 10,
+                tokens: { input: 1_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+              },
+            ],
+          },
+          catalog: agyCatalog,
+          models: [],
+          updatedAt: 3000,
+        })
+        const afterDelete = store.upsert(snap2, { antigravityFromTranscripts: true })
+        expect(afterDelete.usd).toBeCloseTo(18, 4)
+        expect(afterDelete.tokens.total).toBe(4_500_000)
+      } finally {
+        store.close()
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("protects transcript-backed months from double-counting on transient RPC failures and catalog outages while growing", () => {
+    const store = openHistoryStore(":memory:")
+    const agyCatalog: Catalog = {
+      anthropic: {
+        models: {
+          "claude-opus-5-5": { cost: { input: 4, output: 20, cache_read: 0.2 } },
+        },
+      },
+      openai: {
+        models: {
+          "gpt-5": { cost: { input: 2, output: 8, cache_read: 0.5 } },
+        },
+      },
+    }
+    try {
+      // Poll 1: transcript-backed month with 3M claude-opus-5-5-medium ($12) + 1M gpt-5 ($2) = $14.
+      const snap1 = buildMonthlySnapshot({
+        month: "2026-12",
+        stats: {
+          sessions: 4,
+          subagents: 5,
+          prompts: 10,
+          steps: 50,
+          tokens: { input: 4_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+          models: [
+            { model: { providerID: "antigravity", id: "claude-opus-5-5-medium" }, steps: 40, tokens: { input: 3_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } } },
+            { model: { providerID: "openai", id: "gpt-5" }, steps: 10, tokens: { input: 1_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } } },
+          ],
+        },
+        catalog: agyCatalog,
+        models: [],
+        updatedAt: 1000,
+      })
+      expect(store.upsert(snap1, { antigravityFromTranscripts: true }).usd).toBeCloseTo(14, 4)
+
+      // Poll 2: transient antigravityStats RPC failure! OpenCode-only fallback sends aliased/partial
+      // claude-opus-5-5-high (1M = $4) while gpt-5 grew to 2M ($4).
+      const rpcFallback = buildMonthlySnapshot({
+        month: "2026-12",
+        stats: {
+          sessions: 3,
+          subagents: 0,
+          prompts: 6,
+          steps: 22,
+          tokens: { input: 3_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+          models: [
+            { model: { providerID: "antigravity", id: "claude-opus-5-5-high" }, steps: 2, tokens: { input: 1_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } } },
+            { model: { providerID: "openai", id: "gpt-5" }, steps: 20, tokens: { input: 2_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } } },
+          ],
+        },
+        catalog: agyCatalog,
+        models: [],
+        updatedAt: 2000,
+      })
+      const duringOutage = store.upsert(rpcFallback, { antigravityFromTranscripts: false })
+      // Must keep Antigravity at $12 (no duplicate claude-opus-5-5-high, no carry-forward) and update gpt-5 to $4 => $16!
+      expect(duringOutage.usd).toBeCloseTo(16, 4)
+      expect(duringOutage.tokens.total).toBe(5_000_000)
+      expect(duringOutage.models.map((m) => `${m.providerID}/${m.modelID}`).sort()).toEqual([
+        "antigravity/claude-opus-5-5-medium",
+        "openai/gpt-5",
+      ])
+
+      // Poll 3: RPC recovers with +1M new claude-opus-5-5-medium (4M = $16) + 2M gpt-5 ($4) = $20.
+      // Must NOT double-count!
+      const recovered = buildMonthlySnapshot({
+        month: "2026-12",
+        stats: {
+          sessions: 5,
+          subagents: 5,
+          prompts: 12,
+          steps: 65,
+          tokens: { input: 6_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+          models: [
+            { model: { providerID: "antigravity", id: "claude-opus-5-5-medium" }, steps: 45, tokens: { input: 4_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } } },
+            { model: { providerID: "openai", id: "gpt-5" }, steps: 20, tokens: { input: 2_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } } },
+          ],
+        },
+        catalog: agyCatalog,
+        models: [],
+        updatedAt: 3000,
+      })
+      const afterRecovery = store.upsert(recovered, { antigravityFromTranscripts: true })
+      expect(afterRecovery.usd).toBeCloseTo(20, 4)
+      expect(afterRecovery.tokens.total).toBe(6_000_000)
+
+      // Poll 4: price catalog outage while gpt-5 grows to 3M tokens — must keep prior $4 instead of dropping to $0!
+      const catalogDownGrow = buildMonthlySnapshot({
+        month: "2026-12",
+        stats: {
+          sessions: 5,
+          subagents: 5,
+          prompts: 13,
+          steps: 70,
+          tokens: { input: 7_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+          models: [
+            { model: { providerID: "antigravity", id: "claude-opus-5-5-medium" }, steps: 45, tokens: { input: 4_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } } },
+            { model: { providerID: "openai", id: "gpt-5" }, steps: 25, tokens: { input: 3_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } } },
+          ],
+        },
+        catalog: {},
+        models: [],
+        updatedAt: 4000,
+      })
+      const whileCatDown = store.upsert(catalogDownGrow, { antigravityFromTranscripts: true })
+      expect(whileCatDown.usd).toBeCloseTo(20, 4)
+      expect(whileCatDown.missing).toBeGreaterThan(0)
+
+      // Poll 5: catalog recovers -> exact $22 ($16 + $6), missing === 0!
+      const catalogBack = buildMonthlySnapshot({
+        month: "2026-12",
+        stats: {
+          sessions: 5,
+          subagents: 5,
+          prompts: 13,
+          steps: 70,
+          tokens: { input: 7_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+          models: [
+            { model: { providerID: "antigravity", id: "claude-opus-5-5-medium" }, steps: 45, tokens: { input: 4_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } } },
+            { model: { providerID: "openai", id: "gpt-5" }, steps: 25, tokens: { input: 3_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } } },
+          ],
+        },
+        catalog: agyCatalog,
+        models: [],
+        updatedAt: 5000,
+      })
+      const afterCatBack = store.upsert(catalogBack, { antigravityFromTranscripts: true })
+      expect(afterCatBack.usd).toBeCloseTo(22, 4)
+      expect(afterCatBack.missing).toBe(0)
+    } finally {
+      store.close()
+    }
+  })
+
+  test("upgrades already-closed pre-transcript months once and ignores 0-token failed non-Antigravity models", () => {
+    const store = openHistoryStore(":memory:")
+    try {
+      // Zero-token failed OpenRouter request must not mark the month as partial.
+      const oct = buildMonthlySnapshot({
+        month: "2026-10",
+        stats: {
+          sessions: 2,
+          subagents: 0,
+          prompts: 2,
+          steps: 3,
+          tokens: { input: 1_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+          models: [
+            { model: { providerID: "openai", id: "gpt-5" }, steps: 2, tokens: { input: 1_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } } },
+            { model: { providerID: "openrouter", id: "unknown/failed:free" }, steps: 1, tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } } },
+          ],
+        },
+        catalog: sampleCatalog,
+        models: [],
+        updatedAt: 1000,
+      })
+      expect(oct.missing).toBe(0)
+      expect(oct.usd).toBeCloseTo(2, 4)
+      store.upsert(oct, { closed: true })
+      expect(store.unmigratedClosedMonths()).toEqual(["2026-10"])
+
+      // Closed month upgraded with empty live stats preserves persisted data and marks migrated.
+      const octUpgraded = store.upsert(
+        buildMonthlySnapshot({ month: "2026-10", stats: emptyStats(), catalog: sampleCatalog, models: [], updatedAt: 2000 }),
+        { closed: true, antigravityFromTranscripts: true },
+      )
+      expect(octUpgraded.usd).toBeCloseTo(2, 4)
+      expect(store.unmigratedClosedMonths()).toEqual([])
+
+      // Closed month with newly discovered Antigravity transcript usage gets upgraded cleanly.
+      store.upsert(
+        buildMonthlySnapshot({
+          month: "2026-11",
+          stats: {
+            sessions: 1,
+            subagents: 0,
+            prompts: 1,
+            steps: 1,
+            tokens: { input: 1_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+            models: [
+              { model: { providerID: "openai", id: "gpt-5" }, steps: 1, tokens: { input: 1_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } } },
+            ],
+          },
+          catalog: sampleCatalog,
+          models: [],
+          updatedAt: 1000,
+        }),
+        { closed: true },
+      )
+      expect(store.unmigratedClosedMonths()).toEqual(["2026-11"])
+
+      const novUpgraded = store.upsert(
+        buildMonthlySnapshot({
+          month: "2026-11",
+          stats: {
+            sessions: 2,
+            subagents: 1,
+            prompts: 2,
+            steps: 5,
+            tokens: { input: 3_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+            models: [
+              { model: { providerID: "openai", id: "gpt-5" }, steps: 1, tokens: { input: 1_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } } },
+              { model: { providerID: "antigravity", id: "gemini-2.5-pro-high" }, steps: 4, tokens: { input: 2_000_000, output: 0, reasoning: 0, cache: { read: 0, write: 0 } } },
+            ],
+          },
+          catalog: sampleCatalog,
+          models: [],
+          updatedAt: 3000,
+        }),
+        { closed: true, antigravityFromTranscripts: true },
+      )
+      expect(novUpgraded.usd).toBeCloseTo(4.5, 4) // $2 openai + $2.50 gemini
+      expect(novUpgraded.subagents).toBe(1)
+      expect(store.unmigratedClosedMonths()).toEqual([])
+    } finally {
+      store.close()
+    }
+  })
 })

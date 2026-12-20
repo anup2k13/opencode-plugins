@@ -1,4 +1,4 @@
-import { estimate, tokenCount, type Catalog, type Usage } from "./pricing.ts"
+import { antigravityBaseModel, estimate, tokenCount, type Catalog, type Usage } from "./pricing.ts"
 
 export interface TokenTotals {
   readonly input: number
@@ -178,6 +178,97 @@ export function providerDisplayName(providerID: string, names?: ReadonlyMap<stri
   return names?.get(providerID) ?? DEFAULT_PROVIDER_NAMES[providerID] ?? providerID
 }
 
+function emptyUsageTokens(): Usage["tokens"] {
+  return { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }
+}
+
+function addUsageTokens(a: Usage["tokens"], b: Usage["tokens"]): Usage["tokens"] {
+  return {
+    input: (a.input || 0) + (b.input || 0),
+    output: (a.output || 0) + (b.output || 0),
+    reasoning: (a.reasoning || 0) + (b.reasoning || 0),
+    cache: {
+      read: (a.cache?.read || 0) + (b.cache?.read || 0),
+      write: (a.cache?.write || 0) + (b.cache?.write || 0),
+    },
+  }
+}
+
+/**
+ * Reconciles OpenCode's aggregate session stats with local Antigravity CLI
+ * transcript stats.
+ *
+ * OpenCode's session stats only see completed top-level ACP turns and miss
+ * Antigravity internal subagents, workflows, swarms, compaction checkpoints,
+ * steered/interrupted turns, and standalone `agy` CLI usage. Comparing per
+ * Antigravity base model avoids double-counting both normal sessions and
+ * effort-variant mismatches (e.g. OpenCode recording `claude-opus-5-5-high`
+ * with variant `medium` while `agy` logs `claude-opus-5-5-medium`), while
+ * still falling back to OpenCode's totals if old local transcripts were deleted.
+ */
+export function mergeAntigravityStats(
+  openCode: StatsLike,
+  transcripts: (StatsLike & { readonly available?: boolean }) | undefined,
+): StatsLike {
+  if (!transcripts) return openCode
+  const trAgyModels = transcripts.models.filter((m) => m.model.providerID === "antigravity" && tokenCount(m.tokens) > 0)
+  const hasTranscriptData = trAgyModels.length > 0 || tokenCount(transcripts.tokens) > 0
+  if (transcripts.available !== true && !hasTranscriptData) return openCode
+
+  const otherModels: StatsModelRow[] = []
+  const ocByBase = new Map<string, StatsModelRow[]>()
+  let ocAgySteps = 0
+
+  for (const row of openCode.models) {
+    if (row.model.providerID !== "antigravity") {
+      otherModels.push(row)
+      continue
+    }
+    ocAgySteps += Math.max(0, Math.round(row.steps || 0))
+    const base = antigravityBaseModel(row.model.id)
+    const list = ocByBase.get(base)
+    if (list) list.push(row)
+    else ocByBase.set(base, [row])
+  }
+
+  const trByBase = new Map<string, StatsModelRow[]>()
+  for (const row of trAgyModels) {
+    const base = antigravityBaseModel(row.model.id)
+    const list = trByBase.get(base)
+    if (list) list.push(row)
+    else trByBase.set(base, [row])
+  }
+
+  const mergedAgyModels: StatsModelRow[] = []
+  const allBases = new Set([...ocByBase.keys(), ...trByBase.keys()])
+  for (const base of allBases) {
+    // Drop zero-token OpenCode ghost rows (aborted/errored/compaction turns) when transcripts
+    // are authoritative, so they never poison estimates as missing/partial.
+    const ocRows = (ocByBase.get(base) ?? []).filter((r) => tokenCount(r.tokens) > 0)
+    const trRows = trByBase.get(base) ?? []
+    const ocTok = ocRows.reduce((s, r) => s + tokenCount(r.tokens), 0)
+    const trTok = trRows.reduce((s, r) => s + tokenCount(r.tokens), 0)
+    if (trTok > 0 && trTok >= ocTok) mergedAgyModels.push(...trRows)
+    else if (ocTok > 0) mergedAgyModels.push(...ocRows)
+  }
+
+  const models = [...otherModels, ...mergedAgyModels]
+  let tokens = emptyUsageTokens()
+  for (const row of models) tokens = addUsageTokens(tokens, row.tokens)
+
+  const mergedAgySteps = mergedAgyModels.reduce((s, r) => s + Math.max(0, Math.round(r.steps || 0)), 0)
+  const nonAgySteps = Math.max(0, Math.round(openCode.steps || 0) - ocAgySteps)
+
+  return {
+    sessions: Math.max(Math.max(0, Math.round(openCode.sessions || 0)), Math.max(0, Math.round(transcripts.sessions || 0))),
+    subagents: Math.max(0, Math.round(openCode.subagents || 0)) + Math.max(0, Math.round(transcripts.subagents || 0)),
+    prompts: Math.max(Math.max(0, Math.round(openCode.prompts || 0)), Math.max(0, Math.round(transcripts.prompts || 0))),
+    steps: nonAgySteps + mergedAgySteps,
+    tokens,
+    models,
+  }
+}
+
 /**
  * Prices OpenCode's aggregate session statistics for a calendar month using
  * public API rates (models.dev with local model catalog fallback), falling back
@@ -205,16 +296,25 @@ export function buildMonthlySnapshot(input: {
     const tokens = toTokenTotals(row.tokens)
     const steps = Math.max(0, Math.round(row.steps || 0))
     const hasTokens = tokenCount(row.tokens) > 0
-    if (!hasTokens && !(row.cost && row.cost > 0) && steps === 0) continue
+    const recordedCost = typeof row.cost === "number" && Number.isFinite(row.cost) && row.cost > 0 ? row.cost : 0
+    if (!hasTokens && recordedCost === 0 && steps === 0) continue
 
-    const est = estimate([row], input.catalog, input.models, true)
-    let usd = est.usd
-    let priced = est.priced
-    let missing = est.missing
-    if (missing > 0 && typeof row.cost === "number" && Number.isFinite(row.cost) && row.cost > 0) {
-      usd = row.cost
+    let usd = 0
+    let priced = 0
+    let missing = 0
+    if (hasTokens || row.model.providerID === "antigravity") {
+      const est = estimate([row], input.catalog, input.models, true)
+      usd = Number.isFinite(est.usd) && est.usd >= 0 ? est.usd : 0
+      priced = est.priced
+      missing = est.missing
+      if (missing > 0 && recordedCost > 0) {
+        usd = recordedCost
+        priced = 1
+        missing = 0
+      }
+    } else if (recordedCost > 0) {
+      usd = recordedCost
       priced = 1
-      missing = 0
     }
 
     const mKey = `${row.model.providerID}\0${row.model.id}`
@@ -319,7 +419,7 @@ export function formatMonthDetail(
     `${monthLabel(record.month)} (${record.month} · ${status})`,
     `Period: ${isoDate(record.periodStart)} to ${isoDate(record.periodEnd)}`,
     `API cost: ${formatUsd(record.usd, record.missing, record.priced)}`,
-    `Sessions: ${record.sessions} · Steps: ${record.steps} · Tokens: ${formatTokens(record.tokens.total)}`,
+    `Sessions: ${record.sessions}${record.subagents > 0 ? ` · Subagents: ${record.subagents}` : ""} · Steps: ${record.steps} · Tokens: ${formatTokens(record.tokens.total)}`,
     `  input ${formatTokens(record.tokens.input)} · output ${formatTokens(record.tokens.output)} · reasoning ${formatTokens(record.tokens.reasoning)} · cache read ${formatTokens(record.tokens.cacheRead)} · cache write ${formatTokens(record.tokens.cacheWrite)}`,
   ]
 

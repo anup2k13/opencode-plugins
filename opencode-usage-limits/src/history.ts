@@ -14,6 +14,7 @@ import {
   type MonthlySnapshot,
   type TokenTotals,
 } from "./monthly.ts"
+import { antigravityBaseModel } from "./pricing.ts"
 
 export interface HistoryQuery {
   readonly month?: string
@@ -25,6 +26,7 @@ export interface HistoryQuery {
 
 export interface UpsertOptions {
   readonly closed?: boolean
+  readonly antigravityFromTranscripts?: boolean
 }
 
 export interface HistoryStore {
@@ -33,6 +35,7 @@ export interface HistoryStore {
   get(month: string): MonthlyRecord | undefined
   query(filter?: HistoryQuery): MonthlyRecord[]
   closedMonths(): string[]
+  unmigratedClosedMonths(): string[]
   close(): void
 }
 
@@ -75,6 +78,7 @@ interface MonthRow {
   carried_cache_write: number
   observed_total: number
   carried_total: number
+  antigravity_source: string
   closed: number
   updated_at: number
 }
@@ -169,6 +173,7 @@ CREATE TABLE IF NOT EXISTS monthly_usage (
   carried_cache_write INTEGER NOT NULL DEFAULT 0,
   observed_total INTEGER NOT NULL DEFAULT 0,
   carried_total INTEGER NOT NULL DEFAULT 0,
+  antigravity_source TEXT NOT NULL DEFAULT 'opencode',
   closed INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL
 );
@@ -240,37 +245,56 @@ export function defaultHistoryPath(): string {
   return join(base, "opencode", "usage-limits-history.sqlite")
 }
 
+function safeInt(value: number | undefined): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.round(value) : 0
+}
+
+function safeUsd(value: number | undefined): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0
+}
+
 function mergeCounter(observedPrev: number, carriedPrev: number, live: number): { observed: number; carried: number; total: number } {
-  const safeLive = Math.max(0, Math.round(live || 0))
+  const safeLive = safeInt(live)
   const carried = safeLive < observedPrev ? carriedPrev + (observedPrev - safeLive) : carriedPrev
   return { observed: safeLive, carried, total: carried + safeLive }
 }
 
 function mergeModel(existing: ModelRow | undefined, live: MonthlyModelEntry): Omit<ModelRow, "month"> {
+  const liveUsd = safeUsd(live.usd)
+  const livePriced = safeInt(live.priced)
+  const liveMissing = safeInt(live.missing)
+  const liveSteps = safeInt(live.steps)
+  const liveInput = safeInt(live.tokens.input)
+  const liveOutput = safeInt(live.tokens.output)
+  const liveReasoning = safeInt(live.tokens.reasoning)
+  const liveCacheRead = safeInt(live.tokens.cacheRead)
+  const liveCacheWrite = safeInt(live.tokens.cacheWrite)
+  const liveTotal = liveInput + liveOutput + liveReasoning + liveCacheRead + liveCacheWrite
+
   if (!existing) {
     return {
       provider_id: live.providerID,
       model_id: live.modelID,
-      api_cost_usd: live.usd,
-      priced_models: live.priced,
-      missing_models: live.missing,
-      steps: live.steps,
-      input_tokens: live.tokens.input,
-      output_tokens: live.tokens.output,
-      reasoning_tokens: live.tokens.reasoning,
-      cache_read_tokens: live.tokens.cacheRead,
-      cache_write_tokens: live.tokens.cacheWrite,
-      total_tokens: live.tokens.total,
-      observed_usd: live.usd,
-      observed_priced: live.priced,
-      observed_missing: live.missing,
-      observed_steps: live.steps,
-      observed_input: live.tokens.input,
-      observed_output: live.tokens.output,
-      observed_reasoning: live.tokens.reasoning,
-      observed_cache_read: live.tokens.cacheRead,
-      observed_cache_write: live.tokens.cacheWrite,
-      observed_total: live.tokens.total,
+      api_cost_usd: liveUsd,
+      priced_models: livePriced,
+      missing_models: liveMissing,
+      steps: liveSteps,
+      input_tokens: liveInput,
+      output_tokens: liveOutput,
+      reasoning_tokens: liveReasoning,
+      cache_read_tokens: liveCacheRead,
+      cache_write_tokens: liveCacheWrite,
+      total_tokens: liveTotal,
+      observed_usd: liveUsd,
+      observed_priced: livePriced,
+      observed_missing: liveMissing,
+      observed_steps: liveSteps,
+      observed_input: liveInput,
+      observed_output: liveOutput,
+      observed_reasoning: liveReasoning,
+      observed_cache_read: liveCacheRead,
+      observed_cache_write: liveCacheWrite,
+      observed_total: liveTotal,
       carried_usd: 0,
       carried_steps: 0,
       carried_input: 0,
@@ -285,7 +309,7 @@ function mergeModel(existing: ModelRow | undefined, live: MonthlyModelEntry): Om
   // If live tokens dropped below what we previously observed in this month,
   // some sessions were deleted/pruned. Carry the deleted difference forward
   // so persisted monthly consumption never shrinks.
-  const dropped = live.tokens.total < existing.observed_total
+  const dropped = liveTotal < existing.observed_total
   let carriedUsd = existing.carried_usd
   let carriedSteps = existing.carried_steps
   let carriedInput = existing.carried_input
@@ -295,46 +319,48 @@ function mergeModel(existing: ModelRow | undefined, live: MonthlyModelEntry): Om
   let carriedCacheWrite = existing.carried_cache_write
   let carriedTotal = existing.carried_total
 
-  let observedUsd = live.usd
-  let observedPriced = live.priced
-  let observedMissing = live.missing
+  let observedUsd = liveUsd
+  let observedPriced = livePriced
+  let observedMissing = liveMissing
 
   if (dropped) {
-    carriedInput += Math.max(0, existing.observed_input - live.tokens.input)
-    carriedOutput += Math.max(0, existing.observed_output - live.tokens.output)
-    carriedReasoning += Math.max(0, existing.observed_reasoning - live.tokens.reasoning)
-    carriedCacheRead += Math.max(0, existing.observed_cache_read - live.tokens.cacheRead)
-    carriedCacheWrite += Math.max(0, existing.observed_cache_write - live.tokens.cacheWrite)
+    carriedInput += Math.max(0, existing.observed_input - liveInput)
+    carriedOutput += Math.max(0, existing.observed_output - liveOutput)
+    carriedReasoning += Math.max(0, existing.observed_reasoning - liveReasoning)
+    carriedCacheRead += Math.max(0, existing.observed_cache_read - liveCacheRead)
+    carriedCacheWrite += Math.max(0, existing.observed_cache_write - liveCacheWrite)
     carriedTotal = carriedInput + carriedOutput + carriedReasoning + carriedCacheRead + carriedCacheWrite
-    carriedSteps += Math.max(0, existing.observed_steps - live.steps)
-    if (live.tokens.total === 0) {
+    carriedSteps += Math.max(0, existing.observed_steps - liveSteps)
+    if (liveTotal === 0) {
       carriedUsd += existing.observed_usd
-    } else if (live.missing > 0 && existing.observed_missing === 0 && existing.observed_total > 0) {
+    } else if (liveMissing > 0 && existing.observed_missing === 0 && existing.observed_total > 0) {
       // Price catalog outage coincided with session deletion: attribute only the deleted token share
       // to carried_usd so returning catalog prices won't double-count the remaining live tokens.
-      const deletedShare = (existing.observed_total - live.tokens.total) / existing.observed_total
+      const deletedShare = (existing.observed_total - liveTotal) / existing.observed_total
       const usdDelta = existing.observed_usd * deletedShare
       carriedUsd += usdDelta
       observedUsd = Math.max(0, existing.observed_usd - usdDelta)
       observedPriced = existing.observed_priced
       observedMissing = existing.observed_missing
     } else {
-      carriedUsd += Math.max(0, existing.observed_usd - live.usd)
+      carriedUsd += Math.max(0, existing.observed_usd - liveUsd)
     }
-  } else if (live.tokens.total === existing.observed_total && live.missing > 0 && existing.observed_missing === 0) {
-    // Transient price catalog failure: keep the previously priced USD rather than regressing to partial/0.
+  } else if (liveMissing > 0 && existing.observed_missing === 0 && existing.observed_usd > 0) {
+    // Transient price catalog failure: keep previously priced USD rather than regressing to $0.
+    // If tokens stayed flat, keep observed_missing = 0; if new unpriced tokens arrived during
+    // the outage, mark observed_missing so the UI shows (partial) until the catalog returns.
     observedUsd = existing.observed_usd
     observedPriced = existing.observed_priced
-    observedMissing = existing.observed_missing
+    observedMissing = liveTotal === existing.observed_total ? existing.observed_missing : liveMissing
   }
 
-  const input = carriedInput + live.tokens.input
-  const output = carriedOutput + live.tokens.output
-  const reasoning = carriedReasoning + live.tokens.reasoning
-  const cacheRead = carriedCacheRead + live.tokens.cacheRead
-  const cacheWrite = carriedCacheWrite + live.tokens.cacheWrite
+  const input = carriedInput + liveInput
+  const output = carriedOutput + liveOutput
+  const reasoning = carriedReasoning + liveReasoning
+  const cacheRead = carriedCacheRead + liveCacheRead
+  const cacheWrite = carriedCacheWrite + liveCacheWrite
   const total = input + output + reasoning + cacheRead + cacheWrite
-  const steps = carriedSteps + live.steps
+  const steps = carriedSteps + liveSteps
   const apiCost = carriedUsd + observedUsd
 
   const priced = observedPriced > 0 || carriedUsd > 0 ? Math.max(1, observedPriced) : 0
@@ -356,13 +382,13 @@ function mergeModel(existing: ModelRow | undefined, live: MonthlyModelEntry): Om
     observed_usd: observedUsd,
     observed_priced: observedPriced,
     observed_missing: observedMissing,
-    observed_steps: live.steps,
-    observed_input: live.tokens.input,
-    observed_output: live.tokens.output,
-    observed_reasoning: live.tokens.reasoning,
-    observed_cache_read: live.tokens.cacheRead,
-    observed_cache_write: live.tokens.cacheWrite,
-    observed_total: live.tokens.total,
+    observed_steps: liveSteps,
+    observed_input: liveInput,
+    observed_output: liveOutput,
+    observed_reasoning: liveReasoning,
+    observed_cache_read: liveCacheRead,
+    observed_cache_write: liveCacheWrite,
+    observed_total: liveTotal,
     carried_usd: carriedUsd,
     carried_steps: carriedSteps,
     carried_input: carriedInput,
@@ -424,6 +450,11 @@ export function openHistoryStore(dbPath?: string): HistoryStore {
   db.run("PRAGMA foreign_keys = ON;")
   db.run(SCHEMA_SQL)
 
+  const columns = db.query<{ name: string }, []>("PRAGMA table_info(monthly_usage)").all()
+  if (!columns.some((c) => c.name === "antigravity_source")) {
+    db.run("ALTER TABLE monthly_usage ADD COLUMN antigravity_source TEXT NOT NULL DEFAULT 'opencode';")
+  }
+
   const selectMonth = db.query<MonthRow, [string]>("SELECT * FROM monthly_usage WHERE month = ?")
   const selectProviders = db.query<ProviderRow, [string]>(
     "SELECT * FROM monthly_provider_usage WHERE month = ? ORDER BY api_cost_usd DESC, total_tokens DESC, provider_name ASC",
@@ -432,6 +463,10 @@ export function openHistoryStore(dbPath?: string): HistoryStore {
     "SELECT * FROM monthly_model_usage WHERE month = ? ORDER BY api_cost_usd DESC, total_tokens DESC, model_id ASC",
   )
   const selectClosedMonths = db.query<{ month: string }, []>("SELECT month FROM monthly_usage WHERE closed = 1 ORDER BY month DESC")
+  const selectUnmigratedClosedMonths = db.query<{ month: string }, []>(
+    "SELECT month FROM monthly_usage WHERE closed = 1 AND antigravity_source != 'transcripts' ORDER BY month DESC",
+  )
+  const markAntigravitySourceStmt = db.query("UPDATE monthly_usage SET antigravity_source = ? WHERE month = ?")
 
   const upsertMonthStmt = db.query(`
     INSERT INTO monthly_usage (
@@ -445,7 +480,7 @@ export function openHistoryStore(dbPath?: string): HistoryStore {
       observed_input, carried_input, observed_output, carried_output,
       observed_reasoning, carried_reasoning, observed_cache_read, carried_cache_read,
       observed_cache_write, carried_cache_write, observed_total, carried_total,
-      closed, updated_at
+      antigravity_source, closed, updated_at
     ) VALUES (
       $month, $period_start, $period_end,
       $api_cost_usd, $priced_models, $missing_models,
@@ -457,7 +492,7 @@ export function openHistoryStore(dbPath?: string): HistoryStore {
       $observed_input, $carried_input, $observed_output, $carried_output,
       $observed_reasoning, $carried_reasoning, $observed_cache_read, $carried_cache_read,
       $observed_cache_write, $carried_cache_write, $observed_total, $carried_total,
-      $closed, $updated_at
+      $antigravity_source, $closed, $updated_at
     )
     ON CONFLICT(month) DO UPDATE SET
       period_start = excluded.period_start,
@@ -497,6 +532,7 @@ export function openHistoryStore(dbPath?: string): HistoryStore {
       carried_cache_write = excluded.carried_cache_write,
       observed_total = excluded.observed_total,
       carried_total = excluded.carried_total,
+      antigravity_source = excluded.antigravity_source,
       closed = excluded.closed,
       updated_at = excluded.updated_at
   `)
@@ -559,16 +595,33 @@ export function openHistoryStore(dbPath?: string): HistoryStore {
     const existingProviders = selectProviders.all(range.month)
 
     const closed = existing?.closed === 1 || options?.closed === true
+    const upgradingClosed =
+      existing?.closed === 1 &&
+      existing.antigravity_source !== "transcripts" &&
+      options?.antigravityFromTranscripts === true
+
+    const nonIncreasingClosed =
+      existing?.closed === 1 &&
+      safeInt(snapshot.tokens.total) <= existing.observed_total &&
+      safeInt(snapshot.sessions) <= existing.observed_sessions &&
+      safeInt(snapshot.subagents) <= existing.observed_subagents &&
+      safeUsd(snapshot.usd) <= existing.observed_usd
 
     // Preserve an already-closed month if an empty or non-increasing re-query arrives.
-    if (
-      existing?.closed === 1 &&
-      snapshot.tokens.total <= existing.observed_total &&
-      snapshot.sessions <= existing.observed_sessions &&
-      snapshot.usd <= existing.observed_usd
-    ) {
+    if (nonIncreasingClosed) {
+      if (upgradingClosed) {
+        markAntigravitySourceStmt.run("transcripts", range.month)
+        return hydrate(selectMonth.get(range.month)!)
+      }
       return hydrate(existing)
     }
+
+    // If this month is already transcript-backed and a transient RPC/read failure causes
+    // an OpenCode-only fallback snapshot to arrive, keep existing Antigravity rows verbatim
+    // rather than carrying forward the drop (which would permanently double-count on recovery)
+    // or adding effort-aliased duplicate rows.
+    const preserveAntigravity =
+      existing?.antigravity_source === "transcripts" && options?.antigravityFromTranscripts !== true
 
     const providerNames = new Map<string, string>()
     for (const p of existingProviders) providerNames.set(p.provider_id, p.provider_name)
@@ -578,18 +631,95 @@ export function openHistoryStore(dbPath?: string): HistoryStore {
     for (const m of existingModels) existingModelMap.set(`${m.provider_id}\0${m.model_id}`, m)
 
     const incomingModelMap = new Map<string, MonthlyModelEntry>()
-    for (const m of snapshot.models) incomingModelMap.set(`${m.providerID}\0${m.modelID}`, m)
+    for (const m of snapshot.models) {
+      if (preserveAntigravity && m.providerID === "antigravity") continue
+      incomingModelMap.set(`${m.providerID}\0${m.modelID}`, m)
+    }
+
+    // One-time migration when a month switches from OpenCode's session.stats to
+    // Antigravity's local transcripts: OpenCode may have logged a different effort
+    // suffix (e.g. `claude-opus-5-5-high` with variant `medium`) than `agy` wrote
+    // (`claude-opus-5-5-medium`). Rebase previously observed Antigravity rows whose
+    // base model is already fully covered by the transcript snapshot so they aren't
+    // carried forward and double-counted, while preserving any prior carried totals.
+    const rekeyedAntigravityBases = new Set<string>()
+    let catalogOutageDuringRekey = false
+    if (options?.antigravityFromTranscripts === true && existing && existing.antigravity_source !== "transcripts") {
+      const prevByBase = new Map<string, { tokens: number; missing: number }>()
+      const nextByBase = new Map<string, { tokens: number; missing: number }>()
+      for (const m of existingModels) {
+        if (m.provider_id !== "antigravity") continue
+        const base = antigravityBaseModel(m.model_id)
+        const cur = prevByBase.get(base)
+        if (cur) {
+          cur.tokens += m.observed_total
+          cur.missing += m.observed_missing
+        } else {
+          prevByBase.set(base, { tokens: m.observed_total, missing: m.observed_missing })
+        }
+      }
+      for (const m of snapshot.models) {
+        if (m.providerID !== "antigravity") continue
+        const base = antigravityBaseModel(m.modelID)
+        const cur = nextByBase.get(base)
+        if (cur) {
+          cur.tokens += safeInt(m.tokens.total)
+          cur.missing += safeInt(m.missing)
+        } else {
+          nextByBase.set(base, { tokens: safeInt(m.tokens.total), missing: safeInt(m.missing) })
+        }
+      }
+      for (const [base, prev] of prevByBase) {
+        const next = nextByBase.get(base)
+        if (!next) continue
+        if (prev.missing === 0 && next.missing > 0) {
+          catalogOutageDuringRekey = true
+          continue
+        }
+        if (next.tokens >= prev.tokens) {
+          rekeyedAntigravityBases.add(base)
+        }
+      }
+    }
+
+    const nextAntigravitySource =
+      options?.antigravityFromTranscripts === true && !catalogOutageDuringRekey
+        ? "transcripts"
+        : (existing?.antigravity_source ?? "opencode")
 
     const allModelKeys = new Set([...existingModelMap.keys(), ...incomingModelMap.keys()])
     const mergedModels: Omit<ModelRow, "month">[] = []
 
     for (const key of allModelKeys) {
-      const prev = existingModelMap.get(key)
+      const rawPrev = existingModelMap.get(key)
+      if (preserveAntigravity && rawPrev?.provider_id === "antigravity") {
+        const { month: _month, ...kept } = rawPrev
+        if (kept.total_tokens > 0 || kept.api_cost_usd > 0 || kept.steps > 0) {
+          mergedModels.push(kept)
+        }
+        continue
+      }
+      const prev =
+        rawPrev && rawPrev.provider_id === "antigravity" && rekeyedAntigravityBases.has(antigravityBaseModel(rawPrev.model_id))
+          ? {
+              ...rawPrev,
+              observed_usd: 0,
+              observed_priced: 0,
+              observed_missing: 0,
+              observed_steps: 0,
+              observed_input: 0,
+              observed_output: 0,
+              observed_reasoning: 0,
+              observed_cache_read: 0,
+              observed_cache_write: 0,
+              observed_total: 0,
+            }
+          : rawPrev
       const incoming =
         incomingModelMap.get(key) ??
         ({
-          providerID: prev!.provider_id,
-          modelID: prev!.model_id,
+          providerID: rawPrev!.provider_id,
+          modelID: rawPrev!.model_id,
           usd: 0,
           priced: 0,
           missing: 0,
@@ -649,10 +779,12 @@ export function openHistoryStore(dbPath?: string): HistoryStore {
       }
     }
 
-    const sessions = mergeCounter(existing?.observed_sessions ?? 0, existing?.carried_sessions ?? 0, snapshot.sessions)
-    const subagents = mergeCounter(existing?.observed_subagents ?? 0, existing?.carried_subagents ?? 0, snapshot.subagents)
-    const prompts = mergeCounter(existing?.observed_prompts ?? 0, existing?.carried_prompts ?? 0, snapshot.prompts)
-    const stepsCounter = mergeCounter(existing?.observed_steps ?? 0, existing?.carried_steps ?? 0, snapshot.steps)
+    const clampCounter = (prevObs: number, incoming: number) =>
+      preserveAntigravity ? Math.max(prevObs, safeInt(incoming)) : safeInt(incoming)
+    const sessions = mergeCounter(existing?.observed_sessions ?? 0, existing?.carried_sessions ?? 0, clampCounter(existing?.observed_sessions ?? 0, snapshot.sessions))
+    const subagents = mergeCounter(existing?.observed_subagents ?? 0, existing?.carried_subagents ?? 0, clampCounter(existing?.observed_subagents ?? 0, snapshot.subagents))
+    const prompts = mergeCounter(existing?.observed_prompts ?? 0, existing?.carried_prompts ?? 0, clampCounter(existing?.observed_prompts ?? 0, snapshot.prompts))
+    const stepsCounter = mergeCounter(existing?.observed_steps ?? 0, existing?.carried_steps ?? 0, clampCounter(existing?.observed_steps ?? 0, snapshot.steps))
 
     // Fallback when there are no per-model rows (only top-level stats).
     let finalTokens = modelTokens
@@ -764,6 +896,7 @@ export function openHistoryStore(dbPath?: string): HistoryStore {
       $carried_cache_write: carCacheWrite,
       $observed_total: obsTotal,
       $carried_total: carTotal,
+      $antigravity_source: nextAntigravitySource,
       $closed: closed ? 1 : 0,
       $updated_at: Math.max(existing?.updated_at ?? 0, snapshot.updatedAt || Date.now()),
     })
@@ -900,6 +1033,9 @@ export function openHistoryStore(dbPath?: string): HistoryStore {
     },
     closedMonths() {
       return selectClosedMonths.all().map((r) => r.month)
+    },
+    unmigratedClosedMonths() {
+      return selectUnmigratedClosedMonths.all().map((r) => r.month)
     },
     close() {
       db.close()

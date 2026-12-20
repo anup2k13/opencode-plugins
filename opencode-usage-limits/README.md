@@ -43,7 +43,7 @@ Inside **Usage limits**, **Monthly API** tracks your cumulative API cost (at pub
 
 | Provider | How it's read | Notes |
 |---|---|---|
-| **Antigravity CLI** | Runs `agy usage --json` on the OpenCode server using the existing CLI login | Enable [antigravity-login](https://github.com/anup2k13/opencode-plugins/tree/main/antigravity-login). The CLI reports quotas by model group. New ACP turns supply token counts for estimating Gemini and Claude API value when a matching public price exists. Previous unmetered turns cannot be recovered. |
+| **Antigravity CLI** | Runs `agy usage --json` on the OpenCode server using the existing CLI login | Enable [antigravity-login](https://github.com/anup2k13/opencode-plugins/tree/main/antigravity-login). The CLI reports quotas by model group. Token counts for Gemini and Claude API value and monthly spend combine OpenCode session stats with Antigravity's local transcripts (`~/.gemini/antigravity-cli/brain`), capturing Antigravity subagents, swarms, workflows, compaction checkpoints, and standalone `agy` runs without double-counting. |
 | **Claude Agent** (Claude Pro/Max via Claude Code) | Claude Code's own login (macOS Keychain, or `~/.claude/.credentials.json`), sent to `api.anthropic.com/api/oauth/usage` | The token is only read. It is never refreshed, so Claude Code's session is never disturbed. |
 | **Anthropic** with an OAuth (Claude subscription) login | Same endpoint, with the token OpenCode stores | |
 | **OpenAI** with a Codex login ("Codex browser" or "Codex device code") | `chatgpt.com/backend-api/wham/usage`, with the token OpenCode stores and refreshes | |
@@ -129,6 +129,8 @@ Turn this off with `"codexRenew": false`.
       "options": {
         // If agy isn't on PATH or in ~/.local/bin, use the same path as antigravity-login
         "antigravityBinary": "/absolute/path/to/agy",
+        // Antigravity CLI app data directory for reading subagent/session transcripts (default ~/.gemini/antigravity-cli)
+        "antigravityDataDir": "/custom/path/antigravity-cli",
         // Where Claude Code keeps its login, if not the default
         // (macOS Keychain, then $CLAUDE_CONFIG_DIR/.credentials.json or ~/.claude/.credentials.json)
         "claudeCredentialsFile": "/custom/path/.credentials.json",

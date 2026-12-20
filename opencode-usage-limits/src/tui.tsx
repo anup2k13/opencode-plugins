@@ -7,6 +7,7 @@ import {
   formatMonthDetail,
   formatTokens,
   formatUsd,
+  mergeAntigravityStats,
   monthKey,
   monthLabel,
   monthRange,
@@ -15,6 +16,7 @@ import {
   shortMonthLabel,
   type MonthlyProviderEntry,
   type MonthlyRecord,
+  type StatsLike,
 } from "./monthly.ts"
 import { catalog, estimate, inQuotaGroup, tokenCount } from "./pricing.ts"
 import { parseGoLimits } from "./providers/opencode-go.ts"
@@ -42,7 +44,12 @@ interface Entry {
 interface MonthlyHistoryResponse {
   readonly months: MonthlyRecord[]
   readonly closedMonths: string[]
+  readonly unmigratedClosedMonths?: string[]
   readonly dbPath: string
+}
+
+interface AntigravityTranscriptStatsLike extends StatsLike {
+  readonly available?: boolean
 }
 
 /** Every connected provider is re-checked this often, expanded or not. */
@@ -53,6 +60,8 @@ const CLOCK_MS = 30_000
 const SESSION_SYNC_DEBOUNCE_MS = 4_000
 /** How many prior calendar months to backfill into the history DB on first load. */
 const BACKFILL_MONTHS = 12
+/** Antigravity transcript steps log start time a few seconds before quota window start. */
+const ANTIGRAVITY_WINDOW_LEAD_MS = 10_000
 
 const SECTION_PICK = "__section__"
 const MONTHLY_PICK = "__monthly__"
@@ -122,19 +131,68 @@ export default Plugin.define({
       })
     }
 
+    async function readAntigravityTranscripts(from: number, to: number): Promise<AntigravityTranscriptStatsLike | undefined> {
+      if (!Number.isFinite(from) || !Number.isFinite(to) || from > to) return undefined
+      try {
+        return (await rpc.antigravityStats({ from, to }, { location: location(), signal: AbortSignal.timeout(15_000) })) as AntigravityTranscriptStatsLike
+      } catch {
+        return undefined
+      }
+    }
+
+    async function combinedStats(
+      from: number,
+      to: number,
+      includeAntigravity: boolean,
+      options?: { readonly transcriptFrom?: number; readonly allowTranscriptOnlyFallback?: boolean },
+    ): Promise<{ stats: StatsLike; antigravityFromTranscripts: boolean }> {
+      const transcriptFrom = options?.transcriptFrom ?? from
+      const [ocResult, agyTranscripts] = await Promise.all([
+        context.client.experimental.session
+          .stats({ from, to, tools: "none" }, { signal: AbortSignal.timeout(15_000) })
+          .then(
+            (value) => ({ ok: true as const, value }),
+            (error) => ({ ok: false as const, error }),
+          ),
+        includeAntigravity ? readAntigravityTranscripts(transcriptFrom, to) : Promise.resolve(undefined),
+      ])
+      const hasTranscripts =
+        !!agyTranscripts &&
+        (agyTranscripts.available === true || agyTranscripts.models.length > 0 || tokenCount(agyTranscripts.tokens) > 0)
+      if (!ocResult.ok) {
+        if (options?.allowTranscriptOnlyFallback && hasTranscripts && agyTranscripts) {
+          return { stats: agyTranscripts, antigravityFromTranscripts: true }
+        }
+        throw ocResult.error
+      }
+      return {
+        stats: hasTranscripts ? mergeAntigravityStats(ocResult.value, agyTranscripts) : ocResult.value,
+        antigravityFromTranscripts: hasTranscripts,
+      }
+    }
+
     async function apiValue(id: string, w: UsageWindow, at: number, base: Baseline): Promise<{ used: string; full?: string }> {
       // After an early reset the window starts at that reset, possibly right now.
       const from = windowStart(w, at, base)
       if (from > at || (w.resetsAt !== null && w.resetsAt <= at)) return { used: "n/a" }
       if (from === at) return windowValue(base, w.usedPercent, { usd: 0, priced: 0, missing: 0 })
       try {
-        const stats = (start: number) =>
-          context.client.experimental.session.stats({ from: start, to: at, tools: "none" }, { signal: AbortSignal.timeout(15_000) })
+        const includeAgy = id === "antigravity"
+        const lead = includeAgy && w.resetsAt !== null && base.since === undefined ? ANTIGRAVITY_WINDOW_LEAD_MS : 0
+        const stats = (start: number, transcriptStart = start) =>
+          combinedStats(start, at, includeAgy, {
+            transcriptFrom: transcriptStart,
+            allowTranscriptOnlyFallback: includeAgy,
+          }).then((res) => res.stats)
         const sample = !base.complete && w.usedPercent > base.percent && base.at >= from && base.at < at
-        const [prices, all, recent] = await Promise.all([catalog(), stats(from), sample && base.at > from ? stats(base.at) : undefined])
+        const [prices, all, recent] = await Promise.all([
+          catalog(),
+          stats(from, Math.max(0, from - lead)),
+          sample && base.at > from ? stats(base.at) : undefined,
+        ])
         const models = context.data.location.model.list(location()) ?? []
         const provider = id === "opencode" ? "opencode-go" : id
-        const cost = (data: typeof all) =>
+        const cost = (data: StatsLike) =>
           estimate(
             data.models.filter((row) => inQuotaGroup(row.model, provider, w.group)),
             prices,
@@ -142,7 +200,7 @@ export default Plugin.define({
             true,
           )
         const recorded = cost(all)
-        if (id === "antigravity" && !recorded.priced) return { used: "n/a" }
+        if (id === "antigravity" && !recorded.priced && (w.usedPercent > 0 || recorded.missing > 0)) return { used: "n/a" }
         // Counting from a reset point, the whole recorded window is the sample.
         const measured = sample ? cost(recent ?? all) : undefined
         // Older agy versions recorded zero tokens. A fully priced sample since
@@ -187,17 +245,19 @@ export default Plugin.define({
     // -------------------------------------------------------------------
     // Persistent monthly API cost & history sync
     // -------------------------------------------------------------------
-    let syncingMonthly = false
+    let syncPromise: Promise<void> | undefined
+    let pendingMonthlySync = false
     let backfilled = false
+    let backfillPromise: Promise<void> | undefined
     let lastSyncedMonth = state.monthly?.month
 
-    async function computeAndPersistMonth(month: string, toMs: number, closed: boolean): Promise<MonthlyRecord | undefined> {
+    async function computeAndPersistMonth(month: string, toMs: number, closed: boolean, allowEmpty = false): Promise<MonthlyRecord | undefined> {
       const range = monthRange(month)
-      const [prices, stats] = await Promise.all([
+      const [prices, { stats, antigravityFromTranscripts }] = await Promise.all([
         catalog(),
-        context.client.experimental.session.stats({ from: range.start, to: Math.min(toMs, range.end), tools: "none" }, { signal: AbortSignal.timeout(15_000) }),
+        combinedStats(range.start, Math.min(toMs, range.end), true),
       ])
-      if (closed && stats.sessions === 0 && tokenCount(stats.tokens) === 0 && stats.models.length === 0) {
+      if (closed && !allowEmpty && stats.sessions === 0 && stats.subagents === 0 && tokenCount(stats.tokens) === 0 && stats.models.length === 0) {
         return undefined
       }
       const models = context.data.location.model.list(location()) ?? []
@@ -210,7 +270,10 @@ export default Plugin.define({
         updatedAt: Date.now(),
       })
       try {
-        return (await rpc.recordMonthly({ snapshot, closed }, { location: location(), signal: AbortSignal.timeout(15_000) })) as MonthlyRecord
+        return (await rpc.recordMonthly(
+          antigravityFromTranscripts ? { snapshot, closed, antigravityFromTranscripts: true } : { snapshot, closed },
+          { location: location(), signal: AbortSignal.timeout(15_000) },
+        )) as MonthlyRecord
       } catch (error) {
         const text = error instanceof Error ? error.message : String(error)
         if (!closed && isMissingServerError(text)) {
@@ -220,9 +283,7 @@ export default Plugin.define({
       }
     }
 
-    async function syncCurrentMonth() {
-      if (syncingMonthly) return
-      syncingMonthly = true
+    async function runMonthlySyncPass() {
       update((draft) => {
         draft.monthlyLoading = true
       })
@@ -250,27 +311,48 @@ export default Plugin.define({
               : `Couldn't calculate monthly API cost: ${text}`
           }
         })
-      } finally {
-        syncingMonthly = false
       }
     }
 
-    async function backfillHistory() {
-      if (backfilled) return
-      backfilled = true
-      try {
-        const existing = (await rpc.monthlyHistory({ limit: 36 }, { location: location(), signal: AbortSignal.timeout(15_000) })) as MonthlyHistoryResponse
-        const closedSet = new Set(existing.closedMonths)
-        const currentMonth = monthKey(Date.now())
-        for (const prior of previousMonths(currentMonth, BACKFILL_MONTHS)) {
-          if (closedSet.has(prior)) continue
-          const range = monthRange(prior)
-          await computeAndPersistMonth(prior, range.end, true).catch(() => {})
-        }
-      } catch {
-        // Allow retry if server wasn't ready yet.
-        backfilled = false
+    function syncCurrentMonth(): Promise<void> {
+      if (syncPromise) {
+        pendingMonthlySync = true
+        return syncPromise
       }
+      syncPromise = (async () => {
+        do {
+          pendingMonthlySync = false
+          await runMonthlySyncPass()
+        } while (pendingMonthlySync)
+      })().finally(() => {
+        syncPromise = undefined
+      })
+      return syncPromise
+    }
+
+    function backfillHistory(): Promise<void> {
+      if (backfilled) return Promise.resolve()
+      if (backfillPromise) return backfillPromise
+      backfillPromise = (async () => {
+        try {
+          const existing = (await rpc.monthlyHistory({ limit: 36 }, { location: location(), signal: AbortSignal.timeout(15_000) })) as MonthlyHistoryResponse
+          const closedSet = new Set(existing.closedMonths)
+          const unmigratedSet = new Set(existing.unmigratedClosedMonths ?? [])
+          const currentMonth = monthKey(Date.now())
+          for (const prior of previousMonths(currentMonth, BACKFILL_MONTHS)) {
+            const migrating = unmigratedSet.has(prior)
+            if (closedSet.has(prior) && !migrating) continue
+            const range = monthRange(prior)
+            await computeAndPersistMonth(prior, range.end, true, migrating).catch(() => {})
+          }
+          backfilled = true
+        } catch {
+          // Allow retry if server wasn't ready yet.
+        } finally {
+          backfillPromise = undefined
+        }
+      })()
+      return backfillPromise
     }
 
     let monthlyDebounce: ReturnType<typeof setTimeout> | undefined
@@ -452,8 +534,8 @@ export default Plugin.define({
                 <Match when={record()}>
                   {(m: Accessor<MonthlyRecord>) => (
                     <box flexDirection="column">
-                      <text fg={context.theme.text.muted}>
-                        {`${m().sessions} ${m().sessions === 1 ? "session" : "sessions"} · ${formatTokens(m().tokens.total)} tokens`}
+                      <text fg={context.theme.text.muted} wrapMode="word">
+                        {`${m().sessions} ${m().sessions === 1 ? "session" : "sessions"}${m().subagents > 0 ? ` · ${m().subagents} ${m().subagents === 1 ? "subagent" : "subagents"}` : ""} · ${formatTokens(m().tokens.total)} tokens`}
                       </text>
                       <Show
                         when={m().providers.length > 0}
@@ -734,7 +816,10 @@ export default Plugin.define({
       })
     }
 
+    // Global: a base-mode layer's slash and palette commands aren't offered in OpenCode 2.6.4+
+    // because prompt slash autocomplete runs in "autocomplete" mode and the palette runs in "modal" mode.
     context.keymap.layer(() => ({
+      mode: "global",
       commands: [
         {
           id: "usage-limits.toggle",
@@ -761,11 +846,14 @@ export default Plugin.define({
         {
           id: "usage-limits.refresh",
           title: "Usage limits: refresh",
+          description: "Refresh monthly API cost and usage limits for expanded providers",
           group: "Usage limits",
           palette: true,
           slash: { name: "limits-refresh" },
           run: () => {
+            setNow(Date.now())
             void syncCurrentMonth()
+            if (!backfilled) void backfillHistory()
             const open = providers().filter((provider) => state.expanded[provider.id])
             for (const provider of open) void check(provider.id, true)
             if (open.length === 0) {
@@ -776,6 +864,7 @@ export default Plugin.define({
         {
           id: "usage-limits.collapse",
           title: "Usage limits: collapse all",
+          description: "Collapse Usage limits, Monthly API, and all providers in the sidebar",
           group: "Usage limits",
           palette: true,
           run: () => {
