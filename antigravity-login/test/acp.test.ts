@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { describeTool, runTurn, Sessions, type Decision, type Turn } from "../src/acp"
+import { describeTool, runTurn, Sessions, sumUsage, type Decision, type Turn } from "../src/acp"
 import { checks, commands, elicitationText, pattern, permissionQuestion } from "../src/permissions"
 import { prompt, stream } from "../src/bridge"
 import { describeError } from "../src/errors"
@@ -101,19 +101,23 @@ test("tool activity is short, relative and separate from the reply; context and 
   expect(describeTool({ title: "Run ask_question" }, cwd)).toBe("Ask question")
 })
 
-test("guidance sent during a turn reaches the running prompt", async () => {
+test("guidance sent during a turn reaches the running prompt and sums usage across both parts", async () => {
   const pool = new Sessions()
   try {
     const t = turn({ prompt: [{ type: "text", text: "wait" }] }, pool)
     while (!pool.busy("thread")) await Bun.sleep(10)
     await pool.steer("thread", "use tabs")
-    await t.done
+    const usage = await t.done
     expect(t.output).toEqual(["example-low:new", "steered:use tabs"])
+    expect(usage).toEqual({
+      inputTokens: 1500, cachedReadTokens: 11000, cachedWriteTokens: undefined,
+      outputTokens: 350, thoughtTokens: 150, totalTokens: 12850,
+    })
     expect(pool.busy("thread")).toBe(false)
   } finally { pool.close() }
 })
 
-test("a message sent mid-turn ends the step and the next step continues the same agent turn", async () => {
+test("a message sent mid-turn ends the step and the next step continues the same agent turn with combined usage", async () => {
   const pool = new Sessions()
   try {
     const first = turn({ prompt: [{ type: "text", text: "wait" }] }, pool)
@@ -123,9 +127,12 @@ test("a message sent mid-turn ends the step and the next step continues the same
     expect(await first.done).toBeUndefined()
     expect(first.output).toEqual(["example-low:new"])
     const next = turn({ previous: "saved-thread", prompt: [{ type: "text", text: "use tabs" }] }, pool)
-    await next.done
+    const usage = await next.done
     expect(next.output).toEqual(["steered:use tabs"])
+    expect(usage?.totalTokens).toBe(12850)
     expect(pool.release("thread")).toBe(false)
+    expect(sumUsage(undefined, usage)).toEqual(usage)
+    expect(sumUsage(usage, undefined)).toEqual(usage)
   } finally { pool.close() }
 })
 

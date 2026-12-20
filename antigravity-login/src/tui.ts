@@ -30,7 +30,9 @@ export async function resume(context: Plugin.Context) {
 export default {
   id: "antigravity-login.tui",
   setup(context) {
+    // Global: a base-mode layer's slash and palette commands aren't offered in OpenCode 2.6.4+.
     context.keymap.layer(() => ({
+      mode: "global",
       commands: [{
         id: "antigravity-login.resume", title: "Resume Antigravity conversation",
         group: "Antigravity", palette: true, slash: { name: "antigravity" },
