@@ -1,10 +1,11 @@
 // Opt-in end-to-end check: isolated OpenCode server, local fake agent executable.
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { strict as assert } from "node:assert"
 
 const directory = await mkdtemp(join(tmpdir(), "oc-agy-"))
+const dataDir = join(directory, "agy-data")
 const binary = join(directory, "agy")
 const password = crypto.randomUUID()
 const env = {
@@ -48,8 +49,29 @@ async function until<T>(read: () => Promise<T | undefined>) {
 let server: Awaited<ReturnType<typeof start>> | undefined
 try {
   await writeFile(binary, `#!/bin/sh\nBUN_BE_BUN=1 exec "${process.execPath}" "${import.meta.dir}/agent.ts" "$@"\n`, { mode: 0o700 })
+  // Seed fake Antigravity swarm + subagent + task + artifact for the mock conversation ID ("saved-thread").
+  const rootSys = join(dataDir, "brain", "saved-thread", ".system_generated")
+  const workerSys = join(dataDir, "brain", "worker-1", ".system_generated")
+  await mkdir(join(rootSys, "swarm"), { recursive: true })
+  await mkdir(join(rootSys, "subagents"), { recursive: true })
+  await mkdir(join(rootSys, "tasks"), { recursive: true })
+  await mkdir(join(workerSys, "logs"), { recursive: true })
+  await writeFile(join(rootSys, "swarm", "swarm.json"), JSON.stringify({ version: 1, backend: "local", swarm_id: "saved-thread", created_at: "2026-12-20T09:00:00Z" }))
+  await writeFile(join(rootSys, "swarm", "members.json"), JSON.stringify({
+    title: "Integration Swarm",
+    members: {
+      coordinator: { conversation_id: "saved-thread", role: "coordinator", phase: "RUNNING", wake_mode: "mentions", model: "example-low", last_read_seq: 1, killed: false },
+      "worker-a": { conversation_id: "worker-1", role: "worker", phase: "RUNNING", wake_mode: "working", model: "example-low", last_read_seq: 1, killed: false },
+    },
+  }))
+  await writeFile(join(rootSys, "swarm", "board.jsonl"), JSON.stringify({ seq: 1, agent: "coordinator", text: "@worker-a Build feature", time: "2026-12-20 14:30:00", kind: "brief" }) + "\n")
+  await writeFile(join(rootSys, "subagents", "worker-1.json"), JSON.stringify({ conversationId: "worker-1", subagentDescriptor: { typeName: "worker", role: "Swarm Worker (worker-a)" }, state: "SUBAGENT_STATE_ALIVE", spawnStepIndex: 1, workspaceUris: [`file://${directory}`] }))
+  await writeFile(join(rootSys, "tasks", "task-1.log"), "tests passed\n")
+  await writeFile(join(dataDir, "brain", "saved-thread", "notes.md"), "# Swarm Notes\nReady.")
+  await writeFile(join(workerSys, "logs", "transcript.jsonl"), JSON.stringify({ step_index: 1, type: "PLANNER_RESPONSE", created_at: "2026-12-20T09:01:00Z", model: "example-low", input_tokens: 10, output_tokens: 5, response: "Worker reply" }) + "\n")
+
   await writeFile(join(directory, "opencode.json"), JSON.stringify({
-    plugins: [{ package: resolve(import.meta.dir, ".."), options: { binary } }],
+    plugins: [{ package: resolve(import.meta.dir, ".."), options: { binary, dataDir } }],
     permissions: [
       { action: "shell", resource: "*", effect: "ask" }, { action: "edit", resource: "*", effect: "ask" },
       { action: "webfetch", resource: "*", effect: "deny" },
@@ -138,17 +160,57 @@ try {
   // Native commands from the agent are registered as OpenCode commands, without replacing OpenCode's own.
   const commands = await until(async () => {
     const list = await server!.call("/command?" + new URLSearchParams({ directory })) as { name: string; description?: string }[]
-    return list.some(c => c.name === "schedule") ? list : undefined
+    return list.some(c => c.name === "swarm") && list.some(c => c.name === "agy-usage") ? list : undefined
   })
-  const listed = JSON.stringify(commands).slice(0, 600)
+  const listed = JSON.stringify(commands).slice(0, 800)
   const goals = commands.filter(c => c.name === "goal")
   assert.equal(goals.length, 1, listed)
   assert(!goals[0]!.description?.includes("(Antigravity)"), listed)
   assert(commands.some(c => c.name === "agy-goal" && c.description?.includes("(Antigravity)")), listed)
+  assert(commands.some(c => c.name === "agy-usage" && c.description?.includes("(Antigravity)")), listed)
+  assert(commands.some(c => c.name === "plan" && c.description?.includes("(Antigravity)")), listed)
+  assert(commands.some(c => c.name === "swarm" && c.description?.includes("(Antigravity)")), listed)
+  assert(commands.some(c => c.name === "boost" && c.description?.includes("(Antigravity)")), listed)
   assert(!commands.some(c => c.name === "compact" && c.description?.includes("(Antigravity)")), listed)
   // OpenCode's /goal still answers, here with its usage text since no goal is set.
   const goal = await server!.raw(`/session${path}/command`, { name: "goal", text: "" })
   assert.match(await goal.text(), /Usage: \/goal/)
+
+  // `/swarm board` opens the board UI event without triggering a new model turn.
+  const beforeBoardCount = (await api("/message")).length
+  const boardRes = await server!.raw(`/session${path}/command`, { name: "swarm", text: "board" })
+  assert(boardRes.ok, await boardRes.text())
+  await Bun.sleep(200)
+  assert.equal((await api("/message")).length, beforeBoardCount, "/swarm board must not send an LLM prompt")
+
+  // RPC endpoints expose live swarm, subagent, task, artifact, transcript, commands, and changelog data.
+  const rpcCall = async (method: string, input: object) => {
+    const res = await server!.raw(`/rpc/antigravity-login/${encodeURIComponent(method)}?` + new URLSearchParams({ directory }), {
+      input,
+    })
+    const body = await res.text()
+    assert(res.ok, `RPC ${method} failed (${res.status}): ${body}`)
+    const parsed = JSON.parse(body)
+    return parsed.output ?? parsed.data?.output
+  }
+  const snap = await rpcCall("snapshot", { sessionID: parent.id, directory })
+  assert.equal(snap.swarm.title, "Integration Swarm")
+  assert.equal(snap.swarm.totalPosts, 1)
+  assert.equal(snap.subagents.length, 1)
+  assert.equal(snap.tasks.length, 1)
+  assert.equal(snap.artifacts.length, 1)
+  const listedSwarms = await rpcCall("listSwarms", { directory })
+  assert.equal(listedSwarms.items.length, 1)
+  assert.equal(listedSwarms.items[0].openCodeSessionID, parent.id)
+  const workerTranscript = await rpcCall("transcript", { conversationId: "worker-1" })
+  assert.equal(workerTranscript.entries[0].text, "Worker reply")
+  const taskFile = await rpcCall("readFile", { conversationId: "saved-thread", kind: "task", name: "task-1.log" })
+  assert.match(taskFile.content, /tests passed/)
+  const cmdList = await rpcCall("commands", {})
+  assert(cmdList.items.some((c: { name: string }) => c.name === "swarm"))
+  assert(cmdList.items.some((c: { name: string }) => c.name === "agy-usage"))
+  const changelog = await rpcCall("changelog", {})
+  assert.match(changelog.text, /Swarm Board/)
 
   await api("/compact", {})
   assert.equal((await completed()).status, "completed")

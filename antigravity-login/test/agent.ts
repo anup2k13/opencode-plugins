@@ -5,6 +5,10 @@ if (process.argv.includes("models")) {
   console.log("example-low\tExample Low")
   process.exit(0)
 }
+if (process.argv.includes("changelog")) {
+  console.log("1.6.1:\n· Added Swarm Board support\n")
+  process.exit(0)
+}
 const sessionId = "saved-thread"
 const send = (data: object) => console.log(JSON.stringify({ jsonrpc: "2.0", ...data }))
 const notify = (update: object) => send({ method: "session/update", params: { sessionId, update } })
@@ -32,8 +36,13 @@ for await (const line of createInterface({ input: process.stdin })) {
   else if (method === "session/new") {
     reply({ sessionId, _meta: { antigravity: { tier: { name: "Mock Plan" } } } })
     notify({ sessionUpdate: "available_commands_update", availableCommands: [
-      { name: "compact", description: "Compact" }, { name: "goal", description: "Set a goal", input: { hint: "objective" } },
+      { name: "compact", description: "Compact" },
+      { name: "goal", description: "Set a goal", input: { hint: "objective" } },
       { name: "schedule", description: "Schedule work" },
+      { name: "plan", description: "Draft an implementation plan" },
+      { name: "swarm", description: "Run a multi-agent swarm" },
+      { name: "usage", description: "Show session usage and quota" },
+      { name: "boost", description: "Deep multi-agent reasoning" },
     ] })
   }
   else if (method === "session/resume" && params.sessionId === "missing") {

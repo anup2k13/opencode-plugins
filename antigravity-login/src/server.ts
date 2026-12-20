@@ -4,42 +4,25 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 import { Sessions, type Command, type Turn } from "./acp"
 import { prompt, stream } from "./bridge"
+import {
+  NATIVE,
+  WORKFLOW_COMMANDS,
+  commandNames,
+  formatDescription,
+  initialCommands,
+  isSwarmBoardInvocation,
+} from "./commands"
 import { checks, elicitationText, permissionMode, permissionQuestion } from "./permissions"
+import { AntigravityRpc } from "./rpc"
+import { createAntigravityStateInspector, type SessionLink } from "./state"
+
+export { commandNames } from "./commands"
 
 const providerID = Provider.ID.make("antigravity")
 // Effort variants of one model share its context window.
 const family = (id: string) => id.replace(/-(low|medium|high|xhigh|max|minimal)$/, "")
 const scope = { providerID }
-
-// Names OpenCode or its common plugins already use for managing the session itself. The agent's versions are not offered.
-const RESERVED = new Set(["compact", "new", "models", "model", "agents", "agent", "help", "init", "review", "share",
-  "unshare", "undo", "redo", "exit", "quit", "sessions", "session", "themes", "theme", "editor", "export", "details",
-  "reload", "connect", "status", "mcp", "skills", "usage", "plan", "clear", "logout", "login", "settings", "config"])
-// OpenCode's own commands that the agent also has. Both are offered; the agent's gets a prefix, like /agy-goal.
-// Commands OpenCode reports at startup are added to these.
-const NATIVE = ["goal", "automation"]
-const PREFIX = "agy-"
-// Shown before the first conversation reports its own list.
-const STARTER: Command[] = [
-  { name: "goal", description: "Set an objective and keep working until it is met", hint: "objective" },
-  { name: "schedule", description: "Schedule work to run later", hint: "when and what" },
-]
-
-/** The name each agent command is offered under, so it never replaces a command OpenCode already has. */
-export function commandNames(list: Command[], taken: Iterable<string>) {
-  const used = new Set(taken)
-  const own = new Set(list.map(c => c.name))
-  const seen = new Set<string>()
-  return list.flatMap(command => {
-    if (RESERVED.has(command.name) || seen.has(command.name)) return []
-    seen.add(command.name)
-    const name = used.has(command.name) ? PREFIX + command.name : command.name
-    // Skip a prefixed name that is taken, or that the agent also reports as a command of its own.
-    if (used.has(name) || (name !== command.name && own.has(name))) return []
-    used.add(name)
-    return [{ name, command }]
-  })
-}
+const ORCHESTRATION_RE = /^(Swarm|Board|Subagent|Message|Schedule|Workflow|Checklist)\b/
 
 async function discover(binary: string): Promise<{ id: string; name: string }[]> {
   const proc = Bun.spawn([binary, "models"], { stdout: "pipe", stderr: "ignore", timeout: 15000 })
@@ -49,6 +32,17 @@ async function discover(binary: string): Promise<{ id: string; name: string }[]>
     const [id, name] = line.split("\t")
     return id && name ? [{ id, name }] : []
   })
+}
+
+async function readChangelog(binary: string): Promise<string> {
+  try {
+    const proc = Bun.spawn([binary, "changelog"], { stdout: "pipe", stderr: "ignore", timeout: 15000 })
+    const text = await new Response(proc.stdout).text()
+    if (await proc.exited) return ""
+    return text.trim()
+  } catch {
+    return ""
+  }
 }
 
 /** A short title from the person's first message, like OpenCode's own. */
@@ -75,6 +69,8 @@ export default Plugin.define({
     if (!inventory.length) inventory.push({ id: "default", name: "Antigravity (default model)" })
     const shutdown = new AbortController()
     const sessions = new Sessions()
+    const dataDir = typeof ctx.options.dataDir === "string" && ctx.options.dataDir ? ctx.options.dataDir : undefined
+    const inspector = createAntigravityStateInspector({ dataDir })
     const authMethod = String(ctx.options.authMethod ?? "oauth-personal")
     if (!["oauth-personal", "oauth-business", "gemini-api-key", "agent-platform"].includes(authMethod)) {
       throw new Error("Unsupported Antigravity authMethod.")
@@ -87,18 +83,36 @@ export default Plugin.define({
     const baseMode = permissionMode(ctx.options.permissionMode ?? "default")
     const threadKey = (sessionID: string, directory: string) =>
       `session:${sessionID}:${directory}` + (authMethod === "oauth-personal" ? "" : `:${authMethod}`)
-    const thread = async (sessionID: string) => {
-      const { location } = await ctx.session.get({ sessionID })
-      const key = threadKey(sessionID, location.directory)
+
+    const linksByAgyId = new Map<string, SessionLink>()
+    const sessionContext = new Map<string, { used: number; size: number }>()
+    const rememberLink = (sessionID: string, directory: string, antigravityId: string) => {
+      if (antigravityId) linksByAgyId.set(antigravityId, { sessionID, directory })
+    }
+
+    const thread = async (sessionID: string, fallbackDirectory?: string) => {
+      let cwd = fallbackDirectory ?? ctx.location.directory
+      try {
+        const { location } = await ctx.session.get({ sessionID })
+        if (location?.directory) cwd = location.directory
+      } catch {}
+      const key = threadKey(sessionID, cwd)
       const stored = await ctx.storage.get(key)
-      return { key, cwd: location.directory, previous: typeof stored === "string" ? stored : undefined }
+      const previous = typeof stored === "string" ? stored : undefined
+      if (previous) rememberLink(sessionID, cwd, previous)
+      return { key, cwd, previous }
     }
 
     // Context windows and slash commands are learned from real conversations and kept across restarts.
     const contexts = (await ctx.storage.get("contexts") ?? {}) as Record<string, number>
     const stored = await ctx.storage.get("commands")
-    let commandList: Command[] = Array.isArray(stored) ? stored as unknown as Command[] : STARTER
-    const learnContext = (model: string, size: number) => {
+    let commandList: Command[] = Array.isArray(stored) && stored.length > 0
+      ? stored as unknown as Command[]
+      : initialCommands(ctx.location.directory)
+    const learnContext = (sessionID: string, model: string, used: number, size: number) => {
+      if (Number.isSafeInteger(used) && used >= 0 && Number.isSafeInteger(size) && size > 0) {
+        sessionContext.set(sessionID, { used, size })
+      }
       if (!Number.isSafeInteger(size) || size <= 0 || contexts[family(model)] === size) return
       contexts[family(model)] = size
       void ctx.storage.set("contexts", contexts).then(() => ctx.provider.reload()).catch(() => {})
@@ -110,6 +124,90 @@ export default Plugin.define({
       void ctx.storage.set("commands", next as never).then(() => ctx.command.reload()).catch(() => {})
     }
 
+    // Commands registered before this plugin, such as OpenCode's own /goal. Ours are added under another name.
+    const taken = new Set(NATIVE)
+    try {
+      for (const { name } of (await ctx.command.list()).data) taken.add(name)
+    } catch {}
+
+    let changelogCache: { at: number; text: string } | undefined
+    const rpc = await ctx.rpc.register(AntigravityRpc, {
+      snapshot: async (raw) => {
+        const input = raw as { sessionID: string; directory?: string; conversationId?: string }
+        const info = await thread(input.sessionID, input.directory)
+        const antigravityId = input.conversationId || info.previous
+        const usage = sessionContext.get(input.sessionID)
+        return inspector.snapshot({
+          sessionID: input.sessionID,
+          antigravityId,
+          activeTurn: sessions.active(info.key),
+          contextUsed: usage?.used ?? 0,
+          contextSize: usage?.size ?? 0,
+        })
+      },
+      listSwarms: async (raw) => {
+        const input = (raw ?? {}) as { directory?: string; limit?: number }
+        const directory = input.directory ?? ctx.location.directory
+        // Best-effort populate OpenCode session links for this workspace.
+        try {
+          const page = await ctx.session.list({ directory, archived: false, parentID: null, limit: 50 })
+          for (const s of page.data) {
+            if (s.model?.providerID !== providerID) continue
+            const id = await ctx.storage.get(threadKey(s.id, directory))
+            if (typeof id === "string" && id) rememberLink(s.id, directory, id)
+          }
+        } catch {}
+        return {
+          items: inspector.listSwarms({
+            directory,
+            limit: input.limit ?? 30,
+            links: linksByAgyId,
+          }),
+        }
+      },
+      transcript: async (raw) => {
+        const input = raw as { conversationId: string; limit?: number }
+        return inspector.transcript(input.conversationId, input.limit ?? 120)
+      },
+      readFile: async (raw) => {
+        const input = raw as { conversationId: string; kind: "task" | "artifact"; name: string }
+        return inspector.readFile(input.conversationId, input.kind, input.name)
+      },
+      commands: async () => ({
+        items: commandNames(commandList, taken).map(({ name, command }) => ({
+          name,
+          target: command.name,
+          description: formatDescription(command.description, command.name),
+          hint: command.hint ?? "",
+          category: (WORKFLOW_COMMANDS.has(command.name) ? "workflow" : "skill") as "workflow" | "skill",
+        })),
+      }),
+      changelog: async (raw) => {
+        const input = (raw ?? {}) as { limit?: number }
+        const now = Date.now()
+        if (!changelogCache || now - changelogCache.at > 10 * 60_000) {
+          changelogCache = { at: now, text: await readChangelog(binary) }
+        }
+        const limit = input.limit ?? 180
+        const lines = changelogCache.text.split(/\r?\n/)
+        const text = limit > 0 && lines.length > limit ? lines.slice(0, limit).join("\n") + "\n…" : changelogCache.text
+        return { text }
+      },
+    })
+
+    const lastEmit = new Map<string, number>()
+    const emitActivity = (sessionID: string, antigravityId: string | undefined, reason: string, immediate = false) => {
+      const now = Date.now()
+      const prev = lastEmit.get(sessionID) ?? 0
+      if (!immediate && now - prev < 500) return
+      lastEmit.set(sessionID, now)
+      void rpc.events.emit("activity", {
+        sessionID,
+        ...(antigravityId ? { antigravityId } : {}),
+        reason,
+      }).catch(() => {})
+    }
+
     const titles = new Map<string, string>()
     const cleanup = async () => {
       for await (const event of ctx.event.subscribe({ types: ["session.deleted", "session.archived"], signal: shutdown.signal })) {
@@ -118,6 +216,8 @@ export default Plugin.define({
         const key = threadKey(id, event.location.directory)
         sessions.closeIdle(key)
         titles.delete(id)
+        sessionContext.delete(id)
+        lastEmit.delete(id)
         if (event.type === "session.deleted") await ctx.storage.remove(key)
       }
     }
@@ -141,20 +241,29 @@ export default Plugin.define({
       }
     })
 
-    // Commands registered before this plugin, such as OpenCode's own /goal. Ours are added under another name.
-    const taken = new Set(NATIVE)
-    try {
-      for (const { name } of (await ctx.command.list()).data) taken.add(name)
-    } catch {}
     await ctx.command.transform(editor => {
       for (const { name, command } of commandNames(commandList, taken)) {
         editor.add({
           name,
-          description: `${command.description ?? command.name} (Antigravity)`,
+          description: `${formatDescription(command.description, command.name)} (Antigravity)`,
           async execute({ sessionID, prompt, delivery }) {
+            const args = prompt.text.trim()
+            if (command.name === "swarm") {
+              const info = await thread(sessionID)
+              const hasSwarm = info.previous
+                ? !!inspector.snapshot({ sessionID, antigravityId: info.previous }).swarm
+                : false
+              if (isSwarmBoardInvocation(args, hasSwarm)) {
+                await rpc.events.emit("openPanel", {
+                  sessionID,
+                  view: "board",
+                  ...(hasSwarm && info.previous ? { conversationId: info.previous } : {}),
+                })
+                return
+              }
+            }
             const { model } = await ctx.session.get({ sessionID })
             if (model?.providerID !== providerID) throw new Error(`/${name} needs an Antigravity model. Choose one with /models.`)
-            const args = prompt.text.trim()
             await ctx.session.prompt({ sessionID, ...prompt, text: `/${command.name}${args ? " " + args : ""}`, delivery })
           },
         })
@@ -247,14 +356,32 @@ export default Plugin.define({
       const body = await request.json() as { messages: Parameters<typeof prompt>[0] }
 
       const messages = body.messages
+      let activeAgyId = previous
+      emitActivity(sessionID, activeAgyId, "turn.start", true)
       event.response = stream(event.model.id, AbortSignal.any([shutdown.signal, request.signal]), (write, signal, activity, finish) =>
         sessions.run(key, {
           ...common, systemAppend: instructions, cwd, previous, mode, model: event.model.id,
           effort: event.model.variant === "default" ? undefined : event.model.variant,
           prompt: prompt(messages, !!previous), recover: () => prompt(messages, false), write, signal, activity, finish,
-          remember: id => ctx.storage.set(key, id),
+          onSession: id => {
+            activeAgyId = id
+            rememberLink(sessionID, cwd, id)
+            emitActivity(sessionID, id, "session.linked", true)
+          },
+          remember: async id => {
+            activeAgyId = id
+            rememberLink(sessionID, cwd, id)
+            await ctx.storage.set(key, id)
+          },
+          onTool: info => {
+            if (info.title && ORCHESTRATION_RE.test(info.title)) {
+              emitActivity(sessionID, activeAgyId, "orchestration", true)
+            } else {
+              emitActivity(sessionID, activeAgyId, "tool", false)
+            }
+          },
           commands: learnCommands,
-          context: (_used, size) => learnContext(event.model.id, size),
+          context: (used, size) => learnContext(sessionID, event.model.id, used, size),
           question: text => write(`\n\n${text}`),
           questionText: { permission: permissionQuestion, form: elicitationText },
           title: async title => {
@@ -288,12 +415,15 @@ export default Plugin.define({
               return { allow: false, feedback: message }
             }
           },
+        }).finally(() => {
+          emitActivity(sessionID, activeAgyId, "turn.end", true)
         }))
     }, scope)
 
-    return () => {
+    return async () => {
       shutdown.abort()
       sessions.close()
+      await Promise.allSettled([rpc.dispose()])
     }
   },
 })

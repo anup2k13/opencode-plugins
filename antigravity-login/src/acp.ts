@@ -36,6 +36,8 @@ export interface Turn {
   context?(used: number, size: number): void
   title?(title: string): void
   account?(info: { tier?: string }): void
+  onSession?(id: string): void
+  onTool?(info: { toolCallId: string; title?: string; kind?: string; status?: string }): void
 }
 
 export interface Command { name: string; description?: string; hint?: string }
@@ -63,16 +65,99 @@ function field(input: unknown, keys: string[]) {
   }
 }
 
+function unquote(value: string) {
+  if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+    try {
+      const parsed = JSON.parse(value)
+      if (typeof parsed === "string") return parsed.trim()
+    } catch {}
+  }
+  return value
+}
+
+function rawField(input: unknown, ...keys: string[]) {
+  const value = field(input, keys)
+  return value ? unquote(value) : undefined
+}
+
+function describeOrchestration(title: string | null | undefined, input: unknown): string | undefined {
+  if (!input || typeof input !== "object") return
+  const rec = input as Record<string, unknown>
+  const normalized = (title ?? "").toLowerCase().trim()
+  if (normalized === "run swarm" || normalized === "swarm") {
+    const action = rawField(rec, "action")
+    if (!action) return
+    const name = rawField(rec, "name")
+    const model = rawField(rec, "model")
+    const ws = rawField(rec, "workspace")
+    const swarmTitle = rawField(rec, "title")
+    if (action === "title" && swarmTitle) return `Swarm title: ${swarmTitle}`
+    if (action === "add") {
+      const n = typeof rec.n === "number" && rec.n > 1 ? ` ×${rec.n}` : ""
+      const tasks = Array.isArray(rec.tasks) && rec.tasks.length > 0 ? ` [${rec.tasks.length} tasks]` : ""
+      const details = [model, ws && ws !== "inherit" ? ws : undefined].filter(Boolean).join(", ")
+      return `Swarm add ${name ? `@${name}` : "worker"}${n}${tasks}${details ? ` (${details})` : ""}`
+    }
+    if (action === "kill" && name) return `Swarm kill @${name}`
+    if (action === "model") return `Swarm model ${name ? `@${name}` : "coordinator"}${model ? ` → ${model}` : ""}`
+    return `Swarm ${action}`
+  }
+  if (normalized === "run post_message" || normalized === "post_message") {
+    const body = rawField(rec, "text", "message")
+    return body ? `Board post: ${body}` : "Board post"
+  }
+  if (normalized === "run invoke_subagent" || normalized === "invoke_subagent") {
+    const role = rawField(rec, "Role", "role")
+    const typeName = rawField(rec, "TypeName", "typeName")
+    const model = rawField(rec, "Model", "model")
+    const label = [typeName, role].filter(Boolean).join(" · ") || "worker"
+    return `Subagent ${label}${model && model !== "inherit" ? ` (${model})` : ""}`
+  }
+  if (normalized === "run manage_subagents" || normalized === "manage_subagents") {
+    const action = rawField(rec, "Action", "action")
+    return action ? `Subagents ${action}` : "Manage subagents"
+  }
+  if (normalized === "run define_subagent" || normalized === "define_subagent") {
+    const name = rawField(rec, "Name", "name")
+    return name ? `Define subagent ${name}` : "Define subagent"
+  }
+  if (normalized === "run send_message" || normalized === "send_message") {
+    const msg = rawField(rec, "Message", "message")
+    return msg ? `Message subagent: ${msg}` : "Message subagent"
+  }
+  if (normalized === "run schedule" || normalized === "schedule") {
+    const cron = rawField(rec, "CronExpression", "cronExpression")
+    const seconds = rec.DurationSeconds ?? rec.durationSeconds
+    const prompt = rawField(rec, "Prompt", "prompt")
+    const when = cron ? `cron ${cron}` : seconds != null ? `${seconds}s timer` : "schedule"
+    return prompt ? `Schedule (${when}): ${prompt}` : `Schedule (${when})`
+  }
+  if (normalized === "run run_workflow" || normalized === "run_workflow") {
+    const desc = rawField(rec, "Description", "description", "ScriptPath", "scriptPath")
+    return desc ? `Workflow: ${desc}` : "Run workflow"
+  }
+  if (normalized === "run update_steps" || normalized === "update_steps") {
+    const steps = Array.isArray(rec.steps) ? rec.steps : undefined
+    if (steps) {
+      const done = steps.filter(s => s && typeof s === "object" && (s as { status?: string }).status === "done").length
+      return `Checklist (${done}/${steps.length} done)`
+    }
+    return "Update checklist"
+  }
+}
+
 /** A short, path-relative description of a tool call, in the voice of OpenCode's own tool rows. */
 export function describeTool(u: { title?: string | null; kind?: string | null; rawInput?: unknown; locations?: { path: string }[] | null }, cwd: string) {
   const local = (path: string) => {
     const rel = relative(cwd, workspacePath(cwd, path))
     return rel.startsWith("..") ? path : rel || "."
   }
+  const orchestration = describeOrchestration(u.title, u.rawInput)
   const command = field(u.rawInput, COMMAND_KEYS)
   const path = u.locations?.[0]?.path ?? field(u.rawInput, PATH_KEYS)
   let text: string
-  if (command) text = `$ ${command}`
+  if (orchestration) text = orchestration
+  else if (command) text = `$ ${command}`
   else if (path && (u.kind === "read" || u.kind === "edit" || u.kind === "delete" || u.kind === "move")) {
     text = `${{ read: "Read", edit: "Edit", delete: "Delete", move: "Move" }[u.kind]} ${local(path)}`
   } else if (/^Run [a-z][a-z0-9]*(?:_[a-z0-9]+)+$/.test(u.title ?? "")) {
@@ -109,6 +194,7 @@ function render(turn: Turn) {
         separate = wroteText
         turn.activity?.(`\n${title}\n`)
       }
+      turn.onTool?.({ toolCallId: u.toolCallId, title, kind: u.kind ?? undefined, status: u.status ?? undefined })
       if (u.status === "failed" && !reported.has(u.toolCallId)) {
         reported.add(u.toolCallId)
         turn.activity?.(`\n${title} — failed\n`)
@@ -297,6 +383,7 @@ function start(first: Turn) {
       try {
         const resumed = await agent.request<NewSessionResponse>("session/resume", { ...workspace, sessionId })
         defaults(resumed)
+        turn.onSession?.(sessionId)
       } catch (error) {
         // Only a definitive missing thread can trigger recovery. Never retry a submitted prompt.
         if ((error as { code?: number }).code !== -32002 || !turn.recover || turn.compact) throw error
@@ -311,6 +398,7 @@ function start(first: Turn) {
       const created = await agent.request<NewSessionResponse>("session/new", { ...workspace, _meta })
       sessionId = created.sessionId
       defaults(created)
+      turn.onSession?.(sessionId)
       await turn.remember(sessionId)
     }
   }
@@ -457,6 +545,11 @@ export class Sessions {
     } finally {
       this.running.delete(key)
     }
+  }
+
+  /** True while a turn is running for this session key (including waiting on approvals or steering). */
+  active(key: string) {
+    return this.running.has(key)
   }
 
   /** True while a prompt can still take guidance. */
