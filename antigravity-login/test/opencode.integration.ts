@@ -137,13 +137,24 @@ try {
   assert.equal(activity.content[0].type, "reasoning")
   assert.match(activity.content[0].text, /Read src\/example\.ts/)
   await until(async () => (await server!.api(path)).title === "Agent title" || undefined)
-  const models = await until(async () => {
+  const allModels = await until(async () => {
     const list = await server!.call("/model")
-    const model = (Array.isArray(list) ? list : list?.models ?? Object.values(list ?? {}).flat())
-      .find((m: { providerID?: string; id?: string }) => m.providerID === "antigravity" && m.id === "example-low")
-    return model?.limit?.context === 1048576 ? model : undefined
+    const items = (Array.isArray(list) ? list : list?.models ?? Object.values(list ?? {}).flat()) as {
+      providerID?: string; id?: string; name?: string; limit?: { context?: number }; variants?: { id: string }[]
+    }[]
+    const model = items.find(m => m.providerID === "antigravity" && m.id === "example-low")
+    return model?.limit?.context === 1048576 ? items.filter(m => m.providerID === "antigravity") : undefined
   })
-  assert.equal(models.limit.context, 1048576)
+  const exampleModel = allModels.find(m => m.id === "example-low")!
+  assert.equal(exampleModel.limit?.context, 1048576)
+  assert.deepEqual((exampleModel.variants ?? []).map(v => v.id), [])
+
+  // Multi-tier effort models collapse into one clean model entry with effort offered once as variants.
+  assert.deepEqual(allModels.map(m => m.id), ["example-low", "gemini-helium", "orchestrator-neon"])
+  const helium = allModels.find(m => m.id === "gemini-helium")!
+  assert.equal(helium.name, "Gemini Helium")
+  assert.deepEqual((helium.variants ?? []).map(v => v.id), ["low", "medium", "high", "xhigh"])
+  assert.deepEqual((allModels.find(m => m.id === "orchestrator-neon")!.variants ?? []).map(v => v.id), [])
 
   // Guidance typed while the agent works reaches it immediately and is not sent twice.
   await api("/prompt", { text: "wait" })
@@ -227,7 +238,54 @@ try {
   })
   assert.equal(reply.model.id, "example-low")
   assert.match(reply.content[0].text, /^1:settings:default:/)
-  console.log("OpenCode: native permissions, always-allow, rejection, questions, activity, titles, context, steering, commands, compaction, restart, resume and subagents passed.")
+
+  // Grouped model variant routing, default variant fallback, and legacy effort-suffixed session migration.
+  const groupedSession = await server.api("", {
+    location: { directory },
+    model: { providerID: "antigravity", id: "gemini-helium", variant: "xhigh" },
+  })
+  await server.api(`/${groupedSession.id}/prompt`, { text: "model-settings" })
+  const groupedReply = await until(async () => {
+    const list = await server!.api(`/${groupedSession.id}/message`)
+    if (list[0]?.type === "idle") {
+      assert.equal(list[0].outcome, "succeeded", JSON.stringify(list[0]))
+      return list[1]
+    }
+  })
+  assert.equal(text(groupedReply), "1:gemini-helium-xhigh:xhigh")
+
+  const defaultVariantSession = await server.api("", {
+    location: { directory },
+    model: { providerID: "antigravity", id: "gemini-helium" },
+  })
+  await server.api(`/${defaultVariantSession.id}/prompt`, { text: "model-settings" })
+  const defaultVariantReply = await until(async () => {
+    const list = await server!.api(`/${defaultVariantSession.id}/message`)
+    if (list[0]?.type === "idle") {
+      assert.equal(list[0].outcome, "succeeded", JSON.stringify(list[0]))
+      return list[1]
+    }
+  })
+  assert.equal(text(defaultVariantReply), "1:gemini-helium-high:")
+
+  const legacySession = await server.api("", {
+    location: { directory },
+    model: { providerID: "antigravity", id: "gemini-helium-low" },
+  })
+  await server.api(`/${legacySession.id}/prompt`, { text: "model-settings" })
+  const legacyReply = await until(async () => {
+    const list = await server!.api(`/${legacySession.id}/message`)
+    if (list[0]?.type === "idle") {
+      assert.equal(list[0].outcome, "succeeded", JSON.stringify(list[0]))
+      return list[1]
+    }
+  })
+  assert.equal(text(legacyReply), "1:gemini-helium-low:low")
+  const migratedSession = await server.api(`/${legacySession.id}`)
+  assert.equal(migratedSession.model.id, "gemini-helium")
+  assert.equal(migratedSession.model.variant, "low")
+
+  console.log("OpenCode: native permissions, always-allow, rejection, questions, activity, titles, context, steering, commands, compaction, restart, resume, subagents, and grouped model variants passed.")
 } finally {
   await server?.stop()
   await rm(directory, { recursive: true, force: true })

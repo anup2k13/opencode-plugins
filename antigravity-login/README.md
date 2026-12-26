@@ -23,10 +23,11 @@ Requires OpenCode **2.5.1+** and [Google Antigravity](https://antigravity.google
 
    To pick it alongside the other plugins in this repository, run `npx @anup2k13/opencode-plugins`. To use it in one project only, add `"@anup2k13/antigravity-login@latest"` to `plugins` in that project's `opencode.json`.
 
-3. Use `/reload`, open `/models`, and choose an **Antigravity** model. From a terminal, run `opencode models` and use an `antigravity/…` ID:
+3. Use `/reload`, open `/models`, and choose an **Antigravity** model, then pick its effort variant (`low`, `medium`, `high`, `xhigh`) below when offered. From a terminal, run `opencode models` and use an `antigravity/…` ID (optionally with `#<effort>`):
 
    ```sh
    opencode run -m antigravity/MODEL_ID "Summarize this repository"
+   opencode run -m antigravity/MODEL_ID#high "Summarize this repository"
    ```
 
 If OpenCode can't find Antigravity, set its path:
@@ -74,7 +75,7 @@ Errors are explained in plain language: not signed in, account verification need
 
 ## Subagents
 
-From a parent agent, ask: **"Use the antigravity subagent to review the latest change."** To choose a model, use `antigravity-<model-id>`, for example `antigravity-gemini-4-hydrogen-medium`. Each child has its own conversation and follows its own OpenCode permissions. Set `options.subagentModel` to pick the default model for `antigravity`, or `options.subagents` to `false` to disable registration. Existing agents with the same names take precedence.
+From a parent agent, ask: **"Use the antigravity subagent to review the latest change."** To choose a model, use `antigravity-<model-id>`, for example `antigravity-gemini-4-hydrogen`. Each child has its own conversation and follows its own OpenCode permissions. Set `options.subagentModel` to pick the default model for `antigravity` (supports `model#effort`, e.g. `gemini-4-hydrogen#medium`, as well as legacy effort-suffixed IDs), or `options.subagents` to `false` to disable registration. Existing agents with the same names take precedence.
 
 ## Options
 

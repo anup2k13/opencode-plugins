@@ -5,6 +5,7 @@ import {
 import { workspacePath, type Mode } from "./permissions"
 import { relative } from "node:path"
 import { describeError } from "./errors"
+import { splitEffort } from "./models"
 
 /** How OpenCode answered a tool request. `stop` ends the turn, like rejecting a built-in tool. */
 export type Decision = { allow: true } | { allow: false; stop?: boolean; feedback?: string }
@@ -14,6 +15,8 @@ export interface Turn {
   cwd: string
   previous?: string
   model: string
+  /** Bare family ID when `model` came from a grouped effort-tiered family (e.g. `gemini-helium` for `gemini-helium-xhigh`). */
+  modelFamily?: string
   mode: Mode
   compact?: boolean
   effort?: string
@@ -259,6 +262,11 @@ function start(first: Turn) {
   let originalModel: string | undefined
   let originalEffort: string | undefined
   let previousEffort: string | undefined
+  let listedModels = new Set<string>()
+  let configModel: string | undefined
+  let hasThoughtLevel: boolean | undefined
+  let thoughtConfigId: string | undefined
+  const defaultEffortByModel = new Map<string, string>()
   let steering: Promise<PromptResponse> | undefined
   let stopping = false
   let idle: ReturnType<typeof setTimeout> | undefined
@@ -301,6 +309,8 @@ function start(first: Turn) {
         hint: c.input && "hint" in c.input ? c.input.hint || undefined : undefined,
       }))
       commandList.resolve()
+    } else if (u.sessionUpdate === "config_option_update") {
+      observeConfigOptions(u.configOptions)
     }
     if (!active && detached) return void detached.buffer.push(u)
     if (!active || active.signal.aborted) return
@@ -354,12 +364,39 @@ function start(first: Turn) {
     void Promise.resolve(child.stdin.end()).catch(() => {})
   }
   void connection.closed.then(() => close())
-  function defaults(state?: NewSessionResponse & { models?: { currentModelId?: string } }) {
+  function observeConfigOptions(configOptions?: NewSessionResponse["configOptions"], authoritative = false) {
+    if (!configOptions) return
+    const model = configOptions.find(o => o.type === "select" && (o.id === "model" || o.category === "model"))
+    if (model?.type === "select") {
+      listedModels = new Set(model.options.flatMap(entry => "value" in entry ? [entry.value] : entry.options.map(e => e.value)))
+      if (model.currentValue) configModel = model.currentValue
+    }
+    const effort = configOptions.find(o => o.type === "select" && (o.category === "thought_level" || o.id === "thought_level"))
+    if (effort?.type === "select") {
+      hasThoughtLevel = true
+      thoughtConfigId = effort.id
+      if (authoritative) {
+        originalEffort = effort.currentValue
+        if (configModel) defaultEffortByModel.set(configModel, effort.currentValue)
+      }
+    } else if (configOptions.length > 0) {
+      hasThoughtLevel = false
+    }
+  }
+  function defaults(
+    state?: NewSessionResponse & { models?: { currentModelId?: string; availableModels?: { modelId: string }[] } },
+    authoritative = true,
+  ) {
     available = state?.modes ?? available
-    const model = state?.configOptions?.find(o => o.id === "model")
+    if (state?.models?.availableModels?.length) {
+      for (const m of state.models.availableModels) listedModels.add(m.modelId)
+    }
+    observeConfigOptions(state?.configOptions, authoritative)
+    const model = state?.configOptions?.find(o => o.type === "select" && (o.id === "model" || o.category === "model"))
     originalModel = state?.models?.currentModelId ?? (model?.type === "select" ? model.currentValue : undefined) ?? originalModel
-    const effort = state?.configOptions?.find(o => o.id === "thought_level")
-    if (effort?.type === "select") originalEffort = effort.currentValue
+    if (authoritative && originalModel && originalEffort && !defaultEffortByModel.has(originalModel)) {
+      defaultEffortByModel.set(originalModel, originalEffort)
+    }
     const meta = state?._meta?.antigravity as { tier?: { name?: string } } | undefined
     if (meta?.tier?.name) tier = meta.tier.name
   }
@@ -382,7 +419,7 @@ function start(first: Turn) {
       sessionId = turn.previous
       try {
         const resumed = await agent.request<NewSessionResponse>("session/resume", { ...workspace, sessionId })
-        defaults(resumed)
+        defaults(resumed, false)
         turn.onSession?.(sessionId)
       } catch (error) {
         // Only a definitive missing thread can trigger recovery. Never retry a submitted prompt.
@@ -419,11 +456,25 @@ function start(first: Turn) {
       if (tier) turn.account?.({ tier })
       const modeId = available?.availableModes.some(m => m.id === turn.mode) === false ? "default" : turn.mode
       await agent.request("session/set_mode", { sessionId, modeId })
-      const modelId = turn.model === "default" ? originalModel : turn.model
-      if (modelId) await agent.request("session/set_model", { sessionId, modelId })
-      const effort = turn.effort ?? (previousEffort
-        ? /-(minimal|low|medium|high|xhigh|max)$/.exec(turn.model)?.[1] ?? originalEffort : undefined)
-      if (effort) await agent.request("session/set_config_option", { sessionId, configId: "thought_level", value: effort })
+      const modelId = turn.model === "default"
+        ? originalModel
+        : listedModels.size > 0 && !listedModels.has(turn.model) && turn.modelFamily && listedModels.has(turn.modelFamily)
+          ? turn.modelFamily
+          : turn.model
+      if (modelId) {
+        const res = await agent.request<{ configOptions?: NewSessionResponse["configOptions"] }>("session/set_model", { sessionId, modelId })
+        observeConfigOptions(res?.configOptions)
+      }
+      const fallbackEffort =
+        (modelId ? defaultEffortByModel.get(modelId) : undefined) ??
+        splitEffort(turn.model).effort ??
+        (modelId === originalModel ? originalEffort : undefined)
+      const effort = turn.effort ?? (previousEffort ? fallbackEffort : undefined)
+      const modelEncodesEffort = !!modelId && !!effort && splitEffort(modelId).effort === effort
+      const confirmedNoThoughtLevel = hasThoughtLevel === false && (configModel === modelId || modelEncodesEffort)
+      if (effort && !confirmedNoThoughtLevel) {
+        await agent.request("session/set_config_option", { sessionId, configId: thoughtConfigId ?? "thought_level", value: effort })
+      }
       previousEffort = turn.effort
       if (turn.compact && !commands) await Promise.race([commandList.promise, Bun.sleep(2000)])
       if (commands) turn.commands?.(commands)

@@ -152,6 +152,52 @@ test("reuses a thread for compaction and settings", async () => {
   } finally { pool.close() }
 })
 
+test("selects bare family ID + advertised thought_level config when ACP lists family models, and skips thought_level on non-thinking models", async () => {
+  const familyBinary = join(cwd, "agy-family")
+  writeFileSync(
+    familyBinary,
+    `#!/bin/sh\nMOCK_ACP_MODEL_MODE=family BUN_BE_BUN=1 exec "${process.execPath}" "${import.meta.dir}/agent.ts" "$@"\n`,
+    { mode: 0o700 },
+  )
+  const pool = new Sessions()
+  try {
+    const prompt = [{ type: "text" as const, text: "model-settings" }]
+    const t1 = turn({ binary: familyBinary, model: "gemini-helium-xhigh", modelFamily: "gemini-helium", effort: "xhigh", prompt }, pool)
+    await t1.done
+    expect(t1.output).toEqual(["1:gemini-helium:xhigh"])
+
+    // Returning to default effort resets thought_level back to the model's recorded default ("high").
+    const t2 = turn({ binary: familyBinary, previous: "saved-thread", model: "gemini-helium-high", modelFamily: "gemini-helium", prompt }, pool)
+    await t2.done
+    expect(t2.output).toEqual(["2:gemini-helium:high"])
+
+    // Switching to a model without a thought_level config option never sends a failing set_config_option.
+    const t3 = turn({ binary: familyBinary, previous: "saved-thread", model: "gemini-helium-xhigh", modelFamily: "gemini-helium", effort: "xhigh", prompt }, pool)
+    await t3.done
+    const t4 = turn({ binary: familyBinary, previous: "saved-thread", model: "orchestrator-neon", prompt }, pool)
+    await t4.done
+    expect(t4.output).toEqual(["4:orchestrator-neon:xhigh"])
+  } finally { pool.close() }
+})
+
+test("selects combined effort model ID and skips thought_level when ACP advertises combined IDs without thought_level", async () => {
+  const combinedBinary = join(cwd, "agy-combined")
+  writeFileSync(
+    combinedBinary,
+    `#!/bin/sh\nMOCK_ACP_MODEL_MODE=combined-no-thought BUN_BE_BUN=1 exec "${process.execPath}" "${import.meta.dir}/agent.ts" "$@"\n`,
+    { mode: 0o700 },
+  )
+  const t = turn({
+    binary: combinedBinary,
+    model: "gemini-helium-xhigh",
+    modelFamily: "gemini-helium",
+    effort: "xhigh",
+    prompt: [{ type: "text" as const, text: "model-settings" }],
+  })
+  await t.done
+  expect(t.output).toEqual(["1:gemini-helium-xhigh:"])
+})
+
 test("resume suppresses replay", async () => {
   const t = turn({ previous: "saved-thread" })
   await t.done

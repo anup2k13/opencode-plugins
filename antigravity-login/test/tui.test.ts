@@ -6,20 +6,21 @@ import plugin, { PANEL_NAME, resume } from "../src/tui"
 
 type KeymapLayer = ReturnType<Parameters<Plugin.Context["keymap"]["layer"]>[0]>
 
-test("resume searches older pages, filters providers, and opens the original session", async () => {
+test("resume searches older pages, filters providers, includes variant, and opens the original session", async () => {
   const nav: unknown[] = []
   const context = {
     location: { directory: "/project" },
     client: { session: { async list({ cursor }: { cursor?: string }) {
       return {
         data: [{ id: cursor ? "original" : "skip", title: "Review", time: { updated: 1000 },
-          model: { providerID: cursor ? "antigravity" : "other", id: "example-low" } }],
+          model: { providerID: cursor ? "antigravity" : "other", id: "gemini-helium", variant: "xhigh" } }],
         cursor: { next: cursor ? undefined : "older" },
       }
     } } },
     ui: {
-      dialog: { async select({ options }: { options: { value: string }[] }) {
+      dialog: { async select({ options }: { options: { value: string; description?: string }[] }) {
         expect(options.map(o => o.value)).toEqual(["original"])
+        expect(options[0]?.description).toBe("gemini-helium (xhigh)")
         return options[0].value
       } },
       router: { navigate(input: unknown) { nav.push(input) } },
