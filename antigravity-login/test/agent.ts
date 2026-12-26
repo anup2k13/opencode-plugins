@@ -2,7 +2,14 @@
 import { createInterface } from "node:readline"
 
 if (process.argv.includes("models")) {
-  console.log("example-low\tExample Low")
+  console.log([
+    "example-low\tExample Low",
+    "gemini-helium-high\tGemini Helium (High)",
+    "gemini-helium-xhigh\tGemini Helium (XHigh)",
+    "gemini-helium-medium\tGemini Helium (Medium)",
+    "gemini-helium-low\tGemini Helium (Low)",
+    "orchestrator-neon\tOrchestrator (Neon)",
+  ].join("\n"))
   process.exit(0)
 }
 if (process.argv.includes("changelog")) {
@@ -34,7 +41,51 @@ for await (const line of createInterface({ input: process.stdin })) {
   else if (method === "authenticate" && params.methodId === "oauth-personal") reply({})
   else if (method === "authenticate") send({ id, error: { code: -32000, message: "You are not logged into Antigravity." } })
   else if (method === "session/new") {
-    reply({ sessionId, _meta: { antigravity: { tier: { name: "Mock Plan" } } } })
+    const modeFlag = process.env.MOCK_ACP_MODEL_MODE
+    const configOptions = modeFlag === "family"
+      ? [
+          {
+            id: "model",
+            name: "Model",
+            category: "model",
+            type: "select",
+            currentValue: "gemini-helium",
+            options: [
+              { value: "gemini-helium", name: "Gemini Helium" },
+              { value: "orchestrator-neon", name: "Orchestrator (Neon)" },
+            ],
+          },
+          {
+            id: "thinking_level",
+            name: "Thinking Level",
+            category: "thought_level",
+            type: "select",
+            currentValue: "high",
+            options: [
+              { value: "low", name: "Low" },
+              { value: "medium", name: "Medium" },
+              { value: "high", name: "High" },
+              { value: "xhigh", name: "XHigh" },
+            ],
+          },
+        ]
+      : modeFlag === "combined-no-thought"
+        ? [
+            {
+              id: "model",
+              name: "Model",
+              category: "model",
+              type: "select",
+              currentValue: "gemini-helium-high",
+              options: [
+                { value: "gemini-helium-low", name: "Gemini Helium (Low)" },
+                { value: "gemini-helium-high", name: "Gemini Helium (High)" },
+                { value: "gemini-helium-xhigh", name: "Gemini Helium (XHigh)" },
+              ],
+            },
+          ]
+        : undefined
+    reply({ sessionId, ...(configOptions ? { configOptions } : {}), _meta: { antigravity: { tier: { name: "Mock Plan" } } } })
     notify({ sessionUpdate: "available_commands_update", availableCommands: [
       { name: "compact", description: "Compact" },
       { name: "goal", description: "Set a goal", input: { hint: "objective" } },
@@ -53,11 +104,51 @@ for await (const line of createInterface({ input: process.stdin })) {
     reply({})
   } else if (method === "session/set_model") {
     model = params.modelId
-    reply({})
+    if (process.env.MOCK_ACP_MODEL_MODE === "family") {
+      const configOptions = [
+        {
+          id: "model",
+          name: "Model",
+          category: "model",
+          type: "select",
+          currentValue: model,
+          options: [
+            { value: "gemini-helium", name: "Gemini Helium" },
+            { value: "orchestrator-neon", name: "Orchestrator (Neon)" },
+          ],
+        },
+        ...(model === "gemini-helium"
+          ? [{
+              id: "thinking_level",
+              name: "Thinking Level",
+              category: "thought_level",
+              type: "select",
+              currentValue: effort || "high",
+              options: [
+                { value: "low", name: "Low" },
+                { value: "medium", name: "Medium" },
+                { value: "high", name: "High" },
+                { value: "xhigh", name: "XHigh" },
+              ],
+            }]
+          : []),
+      ]
+      reply({ configOptions })
+    } else {
+      reply({})
+    }
   } else if (method === "session/set_mode") {
     mode = params.modeId
     reply({})
   } else if (method === "session/set_config_option") {
+    if (process.env.MOCK_ACP_MODEL_MODE === "combined-no-thought") {
+      send({ id, error: { code: -32602, message: "thought_level is not supported" } })
+      continue
+    }
+    if (process.env.MOCK_ACP_MODEL_MODE === "family" && (params.configId !== "thinking_level" || model !== "gemini-helium")) {
+      send({ id, error: { code: -32602, message: `Unsupported config option ${params.configId} for ${model}` } })
+      continue
+    }
     effort = params.value
     reply({ configOptions: [] })
   }
@@ -80,6 +171,11 @@ for await (const line of createInterface({ input: process.stdin })) {
     const done = (extra: object = {}) => { send({ id: promptId, result: { stopReason: "end_turn", ...extra } }); promptId = undefined }
     if (input === "settings" || input === "/compact") {
       text(`${count}:${input}:${mode}:${effort}`)
+      done()
+      continue
+    }
+    if (input === "model-settings") {
+      text(`${count}:${model}:${effort}`)
       done()
       continue
     }

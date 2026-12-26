@@ -63,9 +63,10 @@ export async function resume(context: Plugin.Context) {
     })
     for (const session of page.data) {
       if (session.model?.providerID !== "antigravity") continue
+      const variant = session.model.variant && session.model.variant !== "default" ? ` (${session.model.variant})` : ""
       options.push({
         title: session.title || session.id, value: session.id,
-        description: session.model.id, footer: new Date(session.time.updated).toLocaleDateString(),
+        description: `${session.model.id}${variant}`, footer: new Date(session.time.updated).toLocaleDateString(),
       })
     }
     cursor = page.cursor.next

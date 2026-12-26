@@ -12,15 +12,15 @@ import {
   initialCommands,
   isSwarmBoardInvocation,
 } from "./commands"
+import { buildModelCatalog, family } from "./models"
 import { checks, elicitationText, permissionMode, permissionQuestion } from "./permissions"
 import { AntigravityRpc } from "./rpc"
 import { createAntigravityStateInspector, type SessionLink } from "./state"
 
 export { commandNames } from "./commands"
+export { buildModelCatalog, family, splitEffort, stripEffortFromName } from "./models"
 
 const providerID = Provider.ID.make("antigravity")
-// Effort variants of one model share its context window.
-const family = (id: string) => id.replace(/-(low|medium|high|xhigh|max|minimal)$/, "")
 const scope = { providerID }
 const ORCHESTRATION_RE = /^(Swarm|Board|Subagent|Message|Schedule|Workflow|Checklist)\b/
 
@@ -67,6 +67,7 @@ export default Plugin.define({
       .then(p => String(p.version), () => "0")
     const inventory: { id: string; name: string }[] = await discover(binary).catch(() => [])
     if (!inventory.length) inventory.push({ id: "default", name: "Antigravity (default model)" })
+    const catalog = buildModelCatalog(inventory)
     const shutdown = new AbortController()
     const sessions = new Sessions()
     const dataDir = typeof ctx.options.dataDir === "string" && ctx.options.dataDir ? ctx.options.dataDir : undefined
@@ -226,15 +227,22 @@ export default Plugin.define({
     })
 
     if (ctx.options.subagents !== false) await ctx.agent.transform(editor => {
-      const preferred = inventory.find(m => m.id === ctx.options.subagentModel) ?? inventory[0]
-      for (const [id, model] of [
-        ["antigravity", preferred],
-        ...inventory.map(m => [`antigravity-${m.id}`, m] as const),
-      ] as const) {
+      const preferred = catalog.resolveSubagentModel(
+        typeof ctx.options.subagentModel === "string" ? ctx.options.subagentModel : undefined,
+      )
+      const entries: readonly (readonly [string, { readonly id: string; readonly name: string }, string | undefined])[] = [
+        ...(preferred ? [["antigravity", preferred.model, preferred.variant] as const] : []),
+        ...catalog.models.map(m => [`antigravity-${m.id}`, m, undefined] as const),
+      ]
+      for (const [id, model, variant] of entries) {
         if (editor.get(id)) continue
         editor.update(id, agent => {
           agent.mode = "subagent"
-          agent.model = { providerID, id: Model.ID.make(model.id) }
+          agent.model = {
+            providerID,
+            id: Model.ID.make(model.id),
+            ...(variant ? { variant: Model.VariantID.make(variant) } : {}),
+          }
           agent.description = `Delegate a self-contained task to ${model.name} (Google Antigravity). It uses its own tools; approvals follow your OpenCode permissions.`
           agent.permissions.push({ action: "subagent", resource: "*", effect: "deny" })
         })
@@ -280,16 +288,14 @@ export default Plugin.define({
           // The request hook supplies the response; use a blocked port as a fail-closed fallback.
           settings: { baseURL: "http://127.0.0.1:1/v1", apiKey: "local-acp" },
         },
-        models: inventory.map(({ id, name }) => {
+        models: catalog.models.map(({ id, name, variants }) => {
           const base = Model.Info.default(providerID, Model.ID.make(id))
           const context = contexts[family(id)] ?? contexts[id]
           return {
             ...base, name,
             capabilities: { ...Model.Capabilities.default(), input: ["text", "image", "pdf"] },
             limit: context ? { ...base.limit, context } : base.limit,
-            variants: inventory.filter(m => /-(low|medium|high|xhigh|max|minimal)$/.test(m.id) &&
-              m.id.replace(/-[^-]+$/, "") === id.replace(/-[^-]+$/, ""))
-              .map(m => ({ id: Model.VariantID.make(m.id.slice(m.id.lastIndexOf("-") + 1)) })),
+            variants: variants.map(v => ({ id: Model.VariantID.make(v) })),
           }
         }),
       })
@@ -305,10 +311,27 @@ export default Plugin.define({
 
     // OpenCode delivers a steering message at the next step boundary. Antigravity runs a whole turn in one step,
     // so end the step now; the next step re-attaches to the running turn and hands the message over.
+    // Also migrate legacy effort-suffixed session model IDs (e.g. `gemini-helium-high`) to the grouped model + variant.
     await ctx.session.hook("prompt", async event => {
-      if (event.delivery !== "steer") return
       try {
-        sessions.release((await thread(event.sessionID)).key)
+        const session = await ctx.session.get({ sessionID: event.sessionID })
+        if (session.model?.providerID === providerID) {
+          const migrated = catalog.migrateModel(session.model.id, session.model.variant)
+          if (migrated) {
+            await ctx.session.switchModel({
+              sessionID: event.sessionID,
+              model: {
+                providerID,
+                id: Model.ID.make(migrated.id),
+                variant: Model.VariantID.make(migrated.variant),
+              },
+            })
+          }
+        }
+        if (event.delivery === "steer") {
+          const cwd = session.location?.directory ?? ctx.location.directory
+          sessions.release(threadKey(event.sessionID, cwd))
+        }
       } catch {}
     })
 
@@ -322,8 +345,10 @@ export default Plugin.define({
       let note = "Conversation compacted."
       if (previous) {
         try {
+          const resolved = catalog.resolve(event.model.id, event.model.variant)
           await sessions.run(key, {
-            ...common, cwd, previous, mode: "default", model: event.model.id, compact: true,
+            ...common, cwd, previous, mode: "default",
+            model: resolved.rawModel, modelFamily: resolved.familyModel, compact: true,
             prompt: [], signal: AbortSignal.any([shutdown.signal, AbortSignal.timeout(300_000)]),
             async remember() {}, async approve() { return undefined }, write() {},
           })
@@ -356,12 +381,13 @@ export default Plugin.define({
       const body = await request.json() as { messages: Parameters<typeof prompt>[0] }
 
       const messages = body.messages
+      const resolved = catalog.resolve(event.model.id, event.model.variant)
       let activeAgyId = previous
       emitActivity(sessionID, activeAgyId, "turn.start", true)
       event.response = stream(event.model.id, AbortSignal.any([shutdown.signal, request.signal]), (write, signal, activity, finish) =>
         sessions.run(key, {
-          ...common, systemAppend: instructions, cwd, previous, mode, model: event.model.id,
-          effort: event.model.variant === "default" ? undefined : event.model.variant,
+          ...common, systemAppend: instructions, cwd, previous, mode,
+          model: resolved.rawModel, modelFamily: resolved.familyModel, effort: resolved.effort,
           prompt: prompt(messages, !!previous), recover: () => prompt(messages, false), write, signal, activity, finish,
           onSession: id => {
             activeAgyId = id
